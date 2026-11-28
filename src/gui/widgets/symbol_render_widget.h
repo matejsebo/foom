@@ -232,6 +232,11 @@ protected slots:
 	void sortByNumber();
 	void sortByColor();
 	void sortByColorPriority();
+	void sortByType();  // foom
+	void sortByStatus();  // foom
+	void sortByUsage();  // foom
+	/** foom: Deletes the objects of the selected symbols in all parts, after asking unless told not to; returns their number. */
+	int deleteObjectsOfSelectedSymbols(bool ask = true);
 	void setCustomIconsVisible(bool checked);
 	
 protected:
@@ -378,6 +383,7 @@ private:
 	QAction* select_objects_action;
 	QAction* select_objects_additionally_action;
 	QAction* deselect_objects_action;
+	QAction* delete_objects_action;  // foom
 	QAction* sort_manual_action;
 	QAction* show_custom_icons;
 	QAction* favourites_only_action = nullptr;  // foom: the design notes, "Favourites"

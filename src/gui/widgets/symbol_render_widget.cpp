@@ -133,6 +133,8 @@ SymbolRenderWidget::SymbolRenderWidget(Map* map, bool mobile_mode, QWidget* pare
 	select_objects_action = context_menu->addAction(QIcon(QStringLiteral(":/images/tool-edit.png")), {}, this, SLOT(selectObjectsExclusively()));
 	select_objects_additionally_action = context_menu->addAction(QIcon(QStringLiteral(":/images/tool-edit.png")), {}, this, SLOT(selectObjectsAdditionally()));
 	deselect_objects_action = context_menu->addAction(QIcon(QStringLiteral(":/images/tool-edit.png")), {}, this, SLOT(deselectObjects()));
+	delete_objects_action = context_menu->addAction(QIcon(QStringLiteral(":/images/minus.png")), {}, this, SLOT(deleteObjectsOfSelectedSymbols()));  // foom
+	delete_objects_action->setObjectName(QStringLiteral("delete_objects_action"));
 	context_menu->addSeparator();
 	hide_action = context_menu->addAction({}, this, SLOT(setSelectedSymbolVisibility(bool)));
 	hide_action->setCheckable(true);
@@ -160,6 +162,9 @@ SymbolRenderWidget::SymbolRenderWidget(Map* map, bool mobile_mode, QWidget* pare
 	sort_menu->addAction(tr("Sort by number"), this, SLOT(sortByNumber()));
 	sort_menu->addAction(tr("Sort by primary color"), this, SLOT(sortByColor()));
 	sort_menu->addAction(tr("Sort by primary color priority"), this, SLOT(sortByColorPriority()));
+	sort_menu->addAction(tr("Sort by type"), this, SLOT(sortByType()));  // foom
+	sort_menu->addAction(tr("Sort by status"), this, SLOT(sortByStatus()));  // foom
+	sort_menu->addAction(tr("Sort by usage"), this, SLOT(sortByUsage()));  // foom
 	sort_manual_action = sort_menu->addAction(tr("Enable drag and drop"));
 	sort_manual_action->setCheckable(true);
 	context_menu->addMenu(sort_menu);
@@ -1144,6 +1149,51 @@ void SymbolRenderWidget::sortByColorPriority()
 	sort(Symbol::lessByColorPriority);
 }
 
+// foom: the design notes, "Sorting by type, status and usage, and deleting by symbol".
+void SymbolRenderWidget::sortByType()
+{
+	sort(symbolOrder(*map, SymbolSortKey::Type));
+}
+
+// foom
+void SymbolRenderWidget::sortByStatus()
+{
+	sort(symbolOrder(*map, SymbolSortKey::Status));
+}
+
+// foom
+void SymbolRenderWidget::sortByUsage()
+{
+	sort(symbolOrder(*map, SymbolSortKey::Usage));
+}
+
+// foom
+int SymbolRenderWidget::deleteObjectsOfSelectedSymbols(bool ask)
+{
+	std::vector<const Symbol*> symbols;
+	for (auto const index : selected_symbols)
+		symbols.push_back(map->getSymbol(index));
+	if (symbols.empty())
+		return 0;
+	if (ask)
+	{
+		auto const counts = symbolUsageCounts(*map);
+		auto count = 0;
+		for (auto const* symbol : symbols)
+			count += counts.value(symbol);
+		if (count == 0)
+		{
+			QMessageBox::information(this, tr("Delete objects"), tr("The map has no objects with the selected symbols."));
+			return 0;
+		}
+		if (QMessageBox::question(this, tr("Delete objects"),
+		                          tr("Delete the %n object(s) with the selected symbols, in all map parts?", nullptr, count),
+		                          QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+			return 0;
+	}
+	return deleteObjectsOfSymbols(*map, symbols);
+}
+
 void SymbolRenderWidget::setCustomIconsVisible(bool checked)
 {
 	for (int i = 0; i < map->getNumSymbols(); ++i)
@@ -1206,6 +1256,7 @@ void SymbolRenderWidget::updateContextMenuState()
 		select_objects_action->setText(tr("Select all objects with this symbol"));
 		select_objects_additionally_action->setText(tr("Add all objects with this symbol to selection"));
 		deselect_objects_action->setText(tr("Remove all objects with this symbol from selection"));
+		delete_objects_action->setText(tr("Delete all objects with this symbol..."));  // foom
 		hide_action->setText(tr("Hide objects with this symbol"));
 		protect_action->setText(tr("Protect objects with this symbol"));
 	}
@@ -1214,12 +1265,14 @@ void SymbolRenderWidget::updateContextMenuState()
 		select_objects_action->setText(tr("Select all objects with selected symbols"));
 		select_objects_additionally_action->setText(tr("Add all objects with selected symbols to selection"));
 		deselect_objects_action->setText(tr("Remove all objects with selected symbols from selection"));
+		delete_objects_action->setText(tr("Delete all objects with selected symbols..."));  // foom
 		hide_action->setText(tr("Hide objects with selected symbols"));
 		protect_action->setText(tr("Protect objects with selected symbols"));
 	}
 	select_objects_action->setEnabled(have_selection);
 	select_objects_additionally_action->setEnabled(have_selection);
 	deselect_objects_action->setEnabled(have_selection);
+	delete_objects_action->setEnabled(have_selection);  // foom
 	
 	show_custom_icons->setChecked(Settings::getInstance().getSetting(Settings::SymbolWidget_ShowCustomIcons).toBool());
 }

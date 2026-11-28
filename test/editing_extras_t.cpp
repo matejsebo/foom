@@ -18,6 +18,7 @@
  */
 
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -25,6 +26,8 @@
 #include <QtTest>
 #include <QAction>
 #include <QCoreApplication>
+#include <QHash>
+#include <QMetaObject>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -37,19 +40,23 @@
 #include "core/map_coord.h"
 #include "core/map_part.h"
 #include "core/map_view.h"
+#include "core/symbol_tools.h"
 #include "core/objects/object.h"
 #include "core/symbols/area_symbol.h"
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
+#include "core/symbols/text_symbol.h"
 #include "gui/main_window.h"
 #include "gui/map/map_editor.h"
 #include "gui/map/map_widget.h"
 #include "gui/map/numeric_entry_bar.h"
+#include "gui/widgets/symbol_render_widget.h"
 #include "gui/widgets/symbol_widget.h"
 #include "tools/draw_circle_tool.h"
 #include "tools/draw_rectangle_tool.h"
 #include "tools/tool.h"
+#include "undo/undo_manager.h"
 
 using namespace OpenOrienteering;
 
@@ -120,6 +127,42 @@ struct BasicMap
 bool nearTo(const MapCoord& coord, double x, double y, double tolerance = 0.0011)
 {
 	return std::abs(coord.x() - x) <= tolerance && std::abs(coord.y() - y) <= tolerance;
+}
+
+/** The first number components of the map's public symbols, in the table's order. */
+std::vector<int> symbolNumbers(const Map& map)
+{
+	std::vector<int> numbers;
+	for (int i = 0; i < map.getNumPublicSymbols(); ++i)
+		numbers.push_back(map.getSymbol(i)->getNumberComponent(0));
+	return numbers;
+}
+
+/** Puts the symbols in the order of the numbers given. */
+void orderSymbols(Map& map, const std::vector<int>& numbers)
+{
+	auto const rank = [numbers](const Symbol* symbol) {
+		return std::find(numbers.begin(), numbers.end(), symbol->getNumberComponent(0)) - numbers.begin();
+	};
+	map.sortSymbols([rank](const Symbol* a, const Symbol* b) { return rank(a) < rank(b); });
+}
+
+PathObject* straightLine(const Symbol* symbol, double y)
+{
+	auto* path = new PathObject(symbol);
+	path->addCoordinate(MapCoord(0.0, y));
+	path->addCoordinate(MapCoord(10.0, y));
+	return path;
+}
+
+PathObject* triangle(const Symbol* symbol, double y)
+{
+	auto* path = new PathObject(symbol);
+	path->addCoordinate(MapCoord(0.0, y));
+	path->addCoordinate(MapCoord(10.0, y));
+	path->addCoordinate(MapCoord(10.0, y + 5.0));
+	path->parts().front().setClosed(true);
+	return path;
 }
 
 }  // namespace
@@ -226,6 +269,93 @@ private slots:
 			QVERIFY(coords[0].isCurveStart() && coords[3].isCurveStart() && coords[6].isCurveStart() && coords[9].isCurveStart());
 		}
 		editor.editor->setTool(nullptr);
+	}
+
+	/** The design notes, "Sorting by type, status and usage, and deleting by symbol". */
+	void symbolSortAndDelete()
+	{
+		using Numbers = std::vector<int>;
+		// The map of the criterion: line, area, point, text; a second part.
+		auto const fill = [](BasicMap& map) {
+			auto* text = new TextSymbol();
+			text->setColor(map.black);
+			text->setNumberComponent(0, 401);
+			map.map->addSymbol(text, 3);
+			map.line->setProtected(true);
+			map.area->setHidden(true);
+			auto* second = new MapPart(QStringLiteral("second"), map.map);
+			map.map->addPart(second, 1);
+			auto* first = map.map->getPart(0);
+			first->addObject(triangle(map.area, 0.0));
+			first->addObject(straightLine(map.line, 10.0));
+			first->addObject(triangle(map.area, 20.0));
+			auto* point = new PointObject(map.point);
+			point->setPosition(MapCoord(30.0, 30.0));
+			first->addObject(point);
+			second->addObject(triangle(map.area, 40.0));
+			return text;
+		};
+
+		{
+			BasicMap map;
+			auto const* text = fill(map);
+			QCOMPARE(symbolNumbers(*map.map), (Numbers{ 101, 301, 201, 401 }));
+
+			// (1) Usage counts.
+			auto const counts = symbolUsageCounts(*map.map);
+			QCOMPARE(counts.value(map.area), 3);
+			QCOMPARE(counts.value(map.line), 1);
+			QCOMPARE(counts.value(map.point), 1);
+			QVERIFY(!counts.contains(text));
+
+			// (2) The three orders, each from the first order.
+			sortSymbols(*map.map, SymbolSortKey::Type);
+			QCOMPARE(symbolNumbers(*map.map), (Numbers{ 201, 101, 301, 401 }));
+			orderSymbols(*map.map, { 101, 301, 201, 401 });
+			QCOMPARE(symbolNumbers(*map.map), (Numbers{ 101, 301, 201, 401 }));
+			sortSymbols(*map.map, SymbolSortKey::Status);
+			QCOMPARE(symbolNumbers(*map.map), (Numbers{ 201, 401, 101, 301 }));
+			orderSymbols(*map.map, { 101, 301, 201, 401 });
+			sortSymbols(*map.map, SymbolSortKey::Usage);
+			QCOMPARE(symbolNumbers(*map.map), (Numbers{ 301, 101, 201, 401 }));
+
+			// (3) Deleting by symbol, over the parts, as one undo step.
+			auto const steps = map.map->undoManager().undoStepCount();
+			QCOMPARE(deleteObjectsOfSymbols(*map.map, { text }), 0);
+			QCOMPARE(map.map->undoManager().undoStepCount(), steps);
+			QCOMPARE(deleteObjectsOfSymbols(*map.map, { map.line, map.area }), 4);
+			QCOMPARE(map.map->undoManager().undoStepCount(), steps + 1);
+			QCOMPARE(map.map->getPart(0)->getNumObjects(), 1);
+			QCOMPARE(map.map->getPart(0)->getObject(0)->getSymbol(), static_cast<const Symbol*>(map.point));
+			QCOMPARE(map.map->getPart(1)->getNumObjects(), 0);
+			QVERIFY(map.map->undoManager().undo());
+			QCOMPARE(map.map->getPart(0)->getNumObjects(), 4);
+			QCOMPARE(map.map->getPart(1)->getNumObjects(), 1);
+			QCOMPARE(map.map->getPart(1)->getObject(0)->getSymbol(), static_cast<const Symbol*>(map.area));
+			QCOMPARE(symbolUsageCounts(*map.map).value(map.area), 3);
+			delete map.map;
+		}
+
+		// (4) In the editor.
+		BasicMap map;
+		fill(map);
+		Editor editor(map.map);
+		auto* pane = editor.editor->getSymbolWidget()->findChild<SymbolRenderWidget*>();
+		QVERIFY(pane);
+		editor.editor->getSymbolWidget()->selectSingleSymbol(map.area);
+		QVERIFY(QMetaObject::invokeMethod(pane, "sortByType"));  // the pane's slots are not public
+		QCOMPARE(symbolNumbers(*map.map), (Numbers{ 201, 101, 301, 401 }));
+		QCOMPARE(editor.editor->getSymbolWidget()->getSingleSelectedSymbol(), static_cast<Symbol*>(map.area));
+		QVERIFY(QMetaObject::invokeMethod(pane, "sortByUsage"));
+		QCOMPARE(symbolNumbers(*map.map).front(), 301);
+		QVERIFY(QMetaObject::invokeMethod(pane, "sortByStatus"));
+		QCOMPARE(symbolNumbers(*map.map).back(), 301);
+		auto deleted = 0;
+		QVERIFY(QMetaObject::invokeMethod(pane, "deleteObjectsOfSelectedSymbols", Q_RETURN_ARG(int, deleted), Q_ARG(bool, false)));
+		QCOMPARE(deleted, 3);
+		QCOMPARE(map.map->getPart(0)->getNumObjects(), 2);
+		QCOMPARE(map.map->getPart(1)->getNumObjects(), 0);
+		QVERIFY(pane->findChild<QAction*>(QStringLiteral("delete_objects_action")));
 	}
 };
 
