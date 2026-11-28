@@ -347,6 +347,10 @@ if(TARGET mapper-elevation)
 	target_link_libraries(runner_background_t PRIVATE mapper-elevation)
 	target_compile_definitions(runner_background_t PRIVATE FOOM_TEST_ELEVATION)
 endif()
+add_system_test(xml_script_t)  # foom: the design notes, The other commands of XML scripts
+target_compile_definitions(xml_script_t PRIVATE "FOOM_CLI_EXECUTABLE=\"$<TARGET_FILE:foom-cli>\"")
+add_dependencies(xml_script_t foom-cli)
+target_sources(xml_script_t PRIVATE "${PROJECT_SOURCE_DIR}/src/cli/xml_script.cpp")
 add_system_test(runner_check_t)  # foom: the design notes, Headless runner: check and course-statistics
 target_compile_definitions(runner_check_t PRIVATE "FOOM_CLI_EXECUTABLE=\"$<TARGET_FILE:foom-cli>\"")
 add_dependencies(runner_check_t foom-cli)
