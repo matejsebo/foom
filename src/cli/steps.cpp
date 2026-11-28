@@ -1003,6 +1003,19 @@ void parseDxfCrt(const Params& p, const QString& format)
 	p.optionalBool("crt_only", false);
 }
 
+/** foom: What `gpx_lines` asks for, "tracks" or "routes"; GPX only. The design notes, "GPX: lines as tracks or as routes". */
+QString parseGpxLines(const Params& p, const QString& format)
+{
+	if (!p.has("gpx_lines"))
+		return QStringLiteral("routes");
+	if (format != QLatin1String("gpx"))
+		p.fail(QLatin1String("parameter \"gpx_lines\" applies to GPX export only"));
+	auto const value = p.requireString("gpx_lines");
+	if (value != QLatin1String("tracks") && value != QLatin1String("routes"))
+		p.fail(QString::fromLatin1("unknown \"gpx_lines\" \"%1\": expected \"tracks\" or \"routes\"").arg(value));
+	return value;
+}
+
 /** What `paper`, `orientation` and `overlap` ask for. */
 struct PaperRequest
 {
@@ -1407,7 +1420,7 @@ void StepRunner::validate(const Step& step, bool& map_open)
 		p.requireMap(map_open);
 		p.checkKnown({ "format", "path", "extent", "scale", "dpi", "mode", "course",
 		               "plates", "depth", "halftone", "compression", "templates", "grid", "overprinting", "paper", "orientation", "overlap",
-		               "colours", "tiles", "world_file", "crt", "crt_only", "write_crt" });  // foom
+		               "colours", "tiles", "world_file", "crt", "crt_only", "write_crt", "gpx_lines" });  // foom
 		auto const path = p.requireString("path");
 		p.unsupported("course", "the course data are written by the step \"export-courses\", the maps of the courses by \"export-course-maps\"");  // foom
 		auto const target = resolveExportFormat(p, path, p.optionalString("format"));
@@ -1443,6 +1456,7 @@ void StepRunner::validate(const Step& step, bool& map_open)
 			parseMode(p, MapPrinterOptions::Vector);
 			parseExtent(p);
 			parseDxfCrt(p, target.format);  // foom: rejects the parameters of the table
+			parseGpxLines(p, target.format);  // foom
 			break;
 		case ExportTarget::Registry:
 			for (auto parameter : { "extent", "scale", "dpi", "mode", "plates", "depth", "halftone", "compression", "templates", "grid", "overprinting", "paper", "orientation", "overlap",
@@ -1452,6 +1466,7 @@ void StepRunner::validate(const Step& step, bool& map_open)
 					p.fail(QString::fromLatin1("parameter \"%1\" applies to image and PDF export only, not to \"%2\"").arg(QLatin1String(parameter), target.format));
 			}
 			parseDxfCrt(p, target.format);  // foom
+			parseGpxLines(p, target.format);  // foom
 			break;
 		}
 	}
@@ -2013,6 +2028,8 @@ StepResult StepRunner::exportMap(const Step& step)
 		exporter->setOption(QStringLiteral("foom dxf crt only"), p.optionalBool("crt_only", false));
 	if (p.has("write_crt"))
 		exporter->setOption(QStringLiteral("foom dxf write crt"), job.resolvePath(p.requireString("write_crt")));
+	if (p.has("gpx_lines"))  // foom
+		exporter->setOption(QStringLiteral("foom gpx lines"), parseGpxLines(p, target.format));
 	if (!exporter->doExport())
 		return failure(lastWarning(exporter->warnings(), QString::fromLatin1("cannot write \"%1\"").arg(path)));
 	

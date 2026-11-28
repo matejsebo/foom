@@ -31,6 +31,7 @@
 #include <vector>
 
 #include <cpl_conv.h>
+#include <cpl_string.h>  // foom
 #include <gdal.h>
 #include <ogr_api.h>
 #include <ogr_srs_api.h>
@@ -1965,6 +1966,8 @@ OgrFileExport::OgrFileExport(const QString& path, const Map* map, const MapView*
 	setOption(QStringLiteral("foom dxf crt"), QString{});
 	setOption(QStringLiteral("foom dxf crt only"), false);
 	setOption(QStringLiteral("foom dxf write crt"), QString{});
+	// foom: the design notes, "GPX: lines as tracks or as routes"
+	setOption(QStringLiteral("foom gpx lines"), QStringLiteral("routes"));
 }
 
 OgrFileExport::~OgrFileExport() = default;
@@ -2466,7 +2469,14 @@ void OgrFileExport::addAreasToLayer(OGRLayerH layer, const std::function<bool (c
 
 OGRLayerH OgrFileExport::createLayer(const char* layer_name, OGRwkbGeometryType type)
 {
-	auto po_layer = GDALDatasetCreateLayer(po_ds.get(), layer_name, map_srs.get(), type, nullptr);
+	// foom: the design notes, "GPX: lines as tracks or as routes". The driver
+	// writes a layer of lines as routes unless it is told otherwise.
+	char** layer_options = nullptr;
+	if (type == wkbLineString && id && qstrcmp(id, "GPX") == 0
+	    && option(QStringLiteral("foom gpx lines")).toString() == QLatin1String("tracks"))
+		layer_options = CSLSetNameValue(layer_options, "FORCE_GPX_TRACK", "YES");
+	auto po_layer = GDALDatasetCreateLayer(po_ds.get(), layer_name, map_srs.get(), type, layer_options);
+	CSLDestroy(layer_options);
 	if (!po_layer) {
 		addWarning(tr("Failed to create layer %1: %2").arg(QString::fromUtf8(layer_name), QString::fromLatin1(CPLGetLastErrorMsg())));
 		return nullptr;

@@ -29,7 +29,9 @@
 #include <QDateTime>
 #include <QDateTimeEdit>
 #include <QDir>
+#include <QFile>
 #include <QHash>
+#include <QIODevice>
 #include <QMetaObject>
 #include <QObject>
 #include <QPoint>
@@ -39,6 +41,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <QVariant>
 
 #include "global.h"
 #include "core/georeferencing.h"
@@ -60,6 +63,7 @@
 #include "core/symbols/text_symbol.h"
 #include "fileformats/file_format.h"
 #include "fileformats/file_format_registry.h"
+#include "fileformats/file_import_export.h"
 #include "gui/main_window.h"
 #include "gui/map/map_editor.h"
 #include "gui/map/map_widget.h"
@@ -590,6 +594,63 @@ private slots:
 			SelectByDateDialog plain(nullptr);
 			QVERIFY(!plain.findChild<QPushButton*>(QStringLiteral("since_save_button")));
 		}
+	}
+
+	/** The design notes, "GPX: lines as tracks or as routes". */
+	void gpxLines()
+	{
+		auto const* format = FileFormats.findFormat("OGR-export-GPX");
+		if (!format || !format->supportsFileExport())
+			QSKIP("GDAL has no GPX driver which writes.");
+		BasicMap map;
+		Georeferencing georef;
+		georef.setScaleDenominator(10000);
+		georef.setProjectedRefPoint(QPointF(500000.0, 5200000.0));
+		if (!georef.setProjectedCRS(QStringLiteral("UTM"), QStringLiteral("+proj=utm +zone=13 +datum=WGS84 +units=m +no_defs"))
+		    || georef.getState() != Georeferencing::Geospatial)
+			QSKIP("UTM georeferencing is not available.");
+		map.map->setGeoreferencing(georef);
+		auto* path_object = new PathObject(map.line);
+		path_object->addCoordinate(MapCoord(0.0, 0.0));
+		path_object->addCoordinate(MapCoord(10.0, 0.0));
+		path_object->addCoordinate(MapCoord(10.0, 10.0));
+		map.map->addObject(path_object);
+		auto* point = new PointObject(map.point);
+		point->setPosition(MapCoord(20.0, 20.0));
+		map.map->addObject(point);
+
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const written = [&](const char* name, const char* lines) {
+			auto const path = QDir(dir.path()).filePath(QString::fromLatin1(name));
+			auto exporter = format->makeExporter(path, map.map, nullptr);
+			if (!exporter)
+				return QByteArray();
+			if (lines)
+				exporter->setOption(QStringLiteral("foom gpx lines"), QString::fromLatin1(lines));
+			if (!exporter->doExport())
+				return QByteArray();
+			exporter.reset();
+			QFile file(path);
+			return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+		};
+		for (auto const* lines : { static_cast<const char*>(nullptr), "routes" })
+		{
+			auto const text = written(lines ? "routes.gpx" : "default.gpx", lines);
+			QVERIFY(!text.isEmpty());
+			QCOMPARE(text.count("<rte>"), 1);
+			QCOMPARE(text.count("<rtept "), 3);
+			QCOMPARE(text.count("<trk>"), 0);
+			QCOMPARE(text.count("<wpt "), 1);
+		}
+		auto const text = written("tracks.gpx", "tracks");
+		QVERIFY(!text.isEmpty());
+		QCOMPARE(text.count("<trk>"), 1);
+		QCOMPARE(text.count("<trkseg>"), 1);
+		QCOMPARE(text.count("<trkpt "), 3);
+		QCOMPARE(text.count("<rte>"), 0);
+		QCOMPARE(text.count("<wpt "), 1);
+		delete map.map;
 	}
 };
 

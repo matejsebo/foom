@@ -815,6 +815,8 @@ bool MapEditorController::exportTo(const QString& path, const FileFormat& format
 		coursePreviewClicked(false);
 	
 	auto exporter = format.makeExporter(path, map, main_view);
+	if (exporter && qstrcmp(format.id(), "OGR-export-GPX") == 0)  // foom: the design notes, "GPX: lines as tracks or as routes"
+		exporter->setOption(QStringLiteral("foom gpx lines"), QSettings().value(QStringLiteral("Export/gpx_lines"), QStringLiteral("routes")));
 	if (!exporter)
 	{
 		auto message =
@@ -2723,6 +2725,20 @@ void MapEditorController::exportVectorData(int file_types, const QString& format
 		return;
 	}
 	
+	// foom: the design notes, "GPX: lines as tracks or as routes"
+	if (qstrcmp(format->id(), "OGR-export-GPX") == 0)
+	{
+		QMessageBox box(QMessageBox::Question, tr("Export"), tr("Write the lines of the map as tracks or as routes?"), QMessageBox::Cancel, window);
+		auto* tracks = box.addButton(tr("Tracks"), QMessageBox::AcceptRole);
+		auto* routes = box.addButton(tr("Routes"), QMessageBox::AcceptRole);
+		auto const gpx_lines_key = QStringLiteral("Export/gpx_lines");
+		box.setDefaultButton(settings.value(gpx_lines_key).toString() == QLatin1String("tracks") ? tracks : routes);
+		box.exec();
+		if (box.clickedButton() != tracks && box.clickedButton() != routes)
+			return;
+		settings.setValue(gpx_lines_key, box.clickedButton() == tracks ? QStringLiteral("tracks") : QStringLiteral("routes"));
+	}
+
 	filename = format->fixupExtension(filename);
 	exportTo(filename, *format);
 }
