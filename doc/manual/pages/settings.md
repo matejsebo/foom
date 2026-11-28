@@ -79,3 +79,4 @@ When this is checked, the helper cross adapts to the selected symbol: for each d
 
 These pages, and the choices which FOOM adds to the Editor page, are described in
 [Shortcuts and settings additions](shortcuts.md).
+The position sources and the limits of the Sensors page are described in [GNSS positions](gnss.md).

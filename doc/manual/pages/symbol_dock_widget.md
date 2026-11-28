@@ -50,6 +50,8 @@ To show the symbol menu, right click the symbol pane:
 
 ### Symbol editor
 
+The settings which FOOM adds to the symbol editor are described in [Symbol editor additions](symbol_editor_additions.md).
+
 #### Introduction  {#symbol_editor_introduction}
 
 The symbol editor enables to create new symbols or to modify any of the existing symbols. Its main use in normal operations is to create symbols for map labeling, because no symbols for this purpose are provided by default as they depend on the desired styling of the map sheet.
