@@ -7,8 +7,8 @@ nav_order: 0.51
 [Templates]: templates.md
 [IOF Homepage]: https://orienteering.org
 
-FOOM doesn't have a sophisticated course planning feature.
-The Course Design symbol set provides basic support for designing maps with
+Courses are set with the commands of [course setting](course-index.md).
+Without them, the Course Design symbol set provides basic support for designing maps with
 courses and control descriptions. It contains the overprinting symbols from the
 ISOM 2000 and the control descriptions from IOF's "International Specification
 for Control Descriptions - 2004". See the [IOF Homepage] for details.
