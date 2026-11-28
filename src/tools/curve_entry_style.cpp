@@ -36,7 +36,9 @@ CurveEntryStyle curveEntryStyle()
 
 double curveHandleLength(CurveEntryStyle style, double chord, double drag_length)
 {
-	if (style == CurveEntryStyle::Illustrator && drag_length > 0)
+	if (style == CurveEntryStyle::Legacy)
+		return legacy_curve_handle_share * chord;
+	if (drag_length > 0)
 		return drag_length;
 	return BEZIER_HANDLE_DISTANCE * chord;
 }

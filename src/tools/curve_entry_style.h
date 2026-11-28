@@ -37,9 +37,18 @@ enum class CurveEntryStyle
 CurveEntryStyle curveEntryStyle();
 
 /**
- * The length of a handle: in legacy mode BEZIER_HANDLE_DISTANCE times the
- * chord between the vertex and its neighbour on the curve, in Illustrator
- * mode the length of the drag when it is positive, else the legacy length.
+ * The share of the chord which a handle takes in legacy mode.
+ * 
+ * It is a little more than BEZIER_HANDLE_DISTANCE, which the other tools
+ * take and which draws a quarter circle between two vertices.
+ */
+constexpr double legacy_curve_handle_share = 0.4;
+
+/**
+ * The length of a handle: in legacy mode legacy_curve_handle_share times the
+ * chord between the vertex and its neighbour on the curve; in Illustrator
+ * mode the length of the drag when it is positive, else BEZIER_HANDLE_DISTANCE
+ * times the chord.
  */
 double curveHandleLength(CurveEntryStyle style, double chord, double drag_length);
 

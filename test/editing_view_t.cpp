@@ -647,7 +647,12 @@ private slots:
 	// Editing spec, "Curve entry style", Accept (1)
 	void curveEntryStyleTest()
 	{
-		QCOMPARE(curveHandleLength(CurveEntryStyle::Legacy, 30.0, 5.0), 30.0 * BEZIER_HANDLE_DISTANCE);
+		// Legacy mode: four tenths of the chord, whatever the drag.
+		QCOMPARE(legacy_curve_handle_share, 0.4);
+		QCOMPARE(curveHandleLength(CurveEntryStyle::Legacy, 30.0, 5.0), 12.0);
+		QCOMPARE(curveHandleLength(CurveEntryStyle::Legacy, 30.0, 0.0), 12.0);
+		QCOMPARE(curveHandleLength(CurveEntryStyle::Legacy, 97.1, 52.0), 97.1 * 0.4);
+		// Illustrator mode: the drag, and without one the share which the other tools take.
 		QCOMPARE(curveHandleLength(CurveEntryStyle::Illustrator, 30.0, 5.0), 5.0);
 		QCOMPARE(curveHandleLength(CurveEntryStyle::Illustrator, 30.0, 0.0), 30.0 * BEZIER_HANDLE_DISTANCE);
 	}
@@ -658,7 +663,7 @@ private slots:
 		QTest::addColumn<int>("style");
 		QTest::addColumn<double>("first_handle");
 		QTest::addColumn<double>("second_handle");
-		QTest::newRow("legacy") << 0 << 30.0 * BEZIER_HANDLE_DISTANCE << 30.0 - 30.0 * BEZIER_HANDLE_DISTANCE;
+		QTest::newRow("legacy") << 0 << 12.0 << 18.0;
 		QTest::newRow("illustrator") << 1 << 5.0 << 25.0;
 	}
 
@@ -691,6 +696,16 @@ private slots:
 		QVERIFY2(near(coords[1], first_handle, 0.0), qPrintable(QString::number(coords[1].x())));
 		QVERIFY2(near(coords[2], second_handle, 0.0), qPrintable(QString::number(coords[2].x())));
 		QVERIFY(near(coords[3], 30.0, 0.0));
+		if (style == 0)
+		{
+			// The tolerance above is wider than the difference to the share of
+			// the other tools, so the share is taken from the curve itself.
+			auto const chord = MapCoordF(coords[0]).distanceTo(MapCoordF(coords[3]));
+			auto const first_share = MapCoordF(coords[0]).distanceTo(MapCoordF(coords[1])) / chord;
+			auto const second_share = MapCoordF(coords[3]).distanceTo(MapCoordF(coords[2])) / chord;
+			QVERIFY2(std::abs(first_share - 0.4) < 0.001, qPrintable(QString::number(first_share, 'f', 5)));
+			QVERIFY2(std::abs(second_share - 0.4) < 0.001, qPrintable(QString::number(second_share, 'f', 5)));
+		}
 		e.editor->setTool(nullptr);
 	}
 
