@@ -151,6 +151,30 @@ public:
 	bool usesDefaultTabs() const { return default_tabs; }
 	/** foom: Sets whether a tab has a width when the symbol has no tab stops of its own. */
 	void setDefaultTabs(bool value) { default_tabs = value; }
+	/** foom: Returns whether a row of spaces is set the legacy way, which symbols read from OCD files use:
+	 *  every space of the row is as wide as a single space between two words, where the font gives
+	 *  the word spacing to the last space of a row only. See the design notes, "Runs of spaces". */
+	bool hasLegacySpaceRuns() const { return legacy_space_runs; }
+	/** foom: Sets whether a row of spaces is set the legacy way. */
+	void setLegacySpaceRuns(bool value) { legacy_space_runs = value; }
+	/** foom: What a space after the first of a row adds in legacy mode, in the units of getFontMetrics():
+	 *  the font's space times the sum of the word spacing and the character spacing, which is the
+	 *  word spacing of an OCD file. */
+	double legacySpaceRunAdvance() const;
+	/** foom: A piece of a line between two spaces which are set the legacy way. */
+	struct SpaceRunPiece
+	{
+		int start;     ///< the index of its first character in the line
+		int end;       ///< the index behind its last character, which is the space behind it or the end of the line
+		double x;      ///< where it begins, from the start of the line, in the units of getFontMetrics()
+		double width;  ///< its width as the font has it
+	};
+	/** foom: The pieces of a line of text. Every space after the first of a row stands between two pieces,
+	 *  as a tab stands between two parts of a line, and adds legacySpaceRunAdvance(). A symbol which does
+	 *  not set rows of spaces the legacy way, and a line without a row of spaces, give the line as one piece. */
+	std::vector<SpaceRunPiece> spaceRunPieces(const QString& text) const;
+	/** foom: The width of a line of text, with its rows of spaces as spaceRunPieces() has them. */
+	double spaceRunsAdvance(const QString& text) const;
 	inline const QFont& getQFont() const {return qfont;}
 	inline const QFontMetricsF& getFontMetrics() const { return metrics; }
 	
@@ -250,6 +274,7 @@ protected:
 	std::vector<int> custom_tabs;
 	
 	double tab_interval;		/// default tab interval length in text coordinates
+	double plain_space_advance = 0;  // foom: the font's space without character and word spacing, in text coordinates
 	float line_spacing;			// as factor of original line spacing
 	float character_spacing;	// as a factor of the space character width
 	int font_size;				// this defines the font size in 1000 mm. How big the letters really are depends on the design of the font though
@@ -270,6 +295,7 @@ protected:
 	int path_alignment;    // foom: the alignment bits for text on a path, as in OCD files
 	bool legacy_path_spacing;  // foom: text on a path measured the legacy way
 	bool default_tabs = true;  // foom: a tab has a width without tab stops of the symbol's own
+	bool legacy_space_runs = false;  // foom: a row of spaces set the legacy way
 	float word_spacing;    // foom: as a factor of the space advance
 	int font_weight;       // foom: 100 to 900, or 0 for the bold flag
 	int indent_first;      // foom: in 1/1000 mm

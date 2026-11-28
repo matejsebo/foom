@@ -1029,6 +1029,13 @@ void MapEditorController::attach(MainWindow* window)
 			if (verdict != FixGate::Accepted)
 				this->window->showStatusBarMessage(FixGate::verdictText(FixGate::Verdict(verdict), fix, gps_display->fixGate()), 3000);
 		});
+		connect(gps_display, &GPSDisplay::unavailableReasonChanged, this, [this, shown = QString()](const QString& reason) mutable {  // foom: why no position comes
+			if (!reason.isEmpty())
+				this->window->showStatusBarMessage(reason, 10000);
+			else if (!mobile_mode && !shown.isEmpty() && this->window->statusBar()->currentMessage() == shown)
+				this->window->clearStatusBarMessage();
+			shown = reason;
+		});
 		connect(gps_display, &GPSDisplay::sentenceLogChanged, this, [this](const QString& file, bool writing) {  // foom: the sentence log
 			auto const name = QDir::toNativeSeparators(file);
 			this->window->showStatusBarMessage(writing ? tr("Received sentences are written to %1").arg(name) : tr("Received sentences cannot be written to %1").arg(name), 5000);
@@ -7046,12 +7053,23 @@ void MapEditorController::rangefinderFinish()
 	current_tool->keyPressEvent(&event);
 }
 
+namespace {
+
+/// foom: The message that no GPS position can be used, with the reason when the display knows one.
+QString noGpsPositionText(const GPSDisplay* gps_display)
+{
+	auto const message = MapEditorController::tr("There is no GPS position which can be used.");
+	return gps_display ? gps_display->withUnavailableReason(message) : message;
+}
+
+}  // namespace
+
 void MapEditorController::rangefinderReferenceFromGps()
 {
 	if (gps_display && gps_display->hasValidPosition())
 		rangefinderSetReference(gps_display->getLatestGPSCoord());
 	else
-		window->showStatusBarMessage(tr("There is no GPS position which can be used."), 3000);
+		window->showStatusBarMessage(noGpsPositionText(gps_display), 3000);
 }
 
 void MapEditorController::rangefinderSetReference(const MapCoordF& position)
@@ -8103,7 +8121,7 @@ void MapEditorController::gpsAddVertexClicked()
 	if (gps_display->hasValidPosition())
 		gpsAddVertexAt(gps_display->getLatestGPSCoord());
 	else
-		window->showStatusBarMessage(tr("There is no GPS position which can be used."), 3000);
+		window->showStatusBarMessage(noGpsPositionText(gps_display), 3000);
 }
 
 void MapEditorController::gpsAverageVertexClicked(bool checked)
@@ -8145,7 +8163,7 @@ bool MapEditorController::gpsSetOffsetAt(const MapCoordF& true_position)
 {
 	if (!gps_display || !gps_display->setTruePosition(true_position))
 	{
-		window->showStatusBarMessage(tr("There is no GPS position which can be used."), 3000);
+		window->showStatusBarMessage(noGpsPositionText(gps_display), 3000);
 		return false;
 	}
 	showGpsOffsetMessage();

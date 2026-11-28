@@ -18,6 +18,7 @@
  */
 
 #include "powershell_position_source.h"
+#include "position_source_status.h"  // foom
 
 #include <algorithm>
 #include <iterator>
@@ -150,7 +151,7 @@ PowershellPositionSource::PowershellPositionSource(SetupFunction& setup, QObject
 	setError(setup(powershell, start_script, stop_script));
 	if (position_error != QGeoPositionInfoSource::NoError)
 	{
-		source_status = Status::SetupFailed;  // foom
+		setStatus(Status::SetupFailed);  // foom
 		return;
 	}
 	
@@ -210,7 +211,56 @@ PowershellPositionSource::Status PowershellPositionSource::status() const
 }
 
 // foom
+void PowershellPositionSource::setStatus(Status value)
+{
+	source_status = value;
+
+	// What the position display can tell the user, see position_source_status.h.
+	PositionSourceStatus published;
+	switch (value)
+	{
+	case Status::NotStarted:
+	case Status::Ready:
+		break;
+	case Status::HelperStarting:
+	case Status::Listening:
+	case Status::Initializing:
+		published.reason = PositionSourceStatus::Starting;
+		break;
+	case Status::NoData:
+		published.reason = PositionSourceStatus::NoPositionYet;
+		break;
+	case Status::Disabled:
+		published.reason = PositionSourceStatus::ServiceOff;
+		break;
+	case Status::Denied:
+		published.reason = PositionSourceStatus::AccessDenied;
+		break;
+	case Status::SetupFailed:
+	case Status::HelperNotStarted:
+	case Status::HelperFailed:
+	case Status::BadData:
+		published.reason = PositionSourceStatus::SourceFailed;
+		published.detail = statusSentence();
+		break;
+	}
+	published.publish(this);
+}
+
+// foom
 QString PowershellPositionSource::statusText() const
+{
+	auto text = statusSentence();
+	if (!helper_error_output.isEmpty())
+	{
+		text += QStringLiteral(" Error output of the helper process: ");
+		text += QString::fromLocal8Bit(helper_error_output).trimmed();
+	}
+	return text;
+}
+
+// foom
+QString PowershellPositionSource::statusSentence() const
 {
 	auto text = QString{};
 	switch (source_status)
@@ -251,11 +301,6 @@ QString PowershellPositionSource::statusText() const
 	case Status::BadData:
 		text = QStringLiteral("The helper process wrote a position or a status which cannot be read.");
 		break;
-	}
-	if (!helper_error_output.isEmpty())
-	{
-		text += QStringLiteral(" Error output of the helper process: ");
-		text += QString::fromLocal8Bit(helper_error_output).trimmed();
 	}
 	return text;
 }
@@ -336,11 +381,11 @@ bool PowershellPositionSource::startPowershell()
 	powershell.start();
 	if (powershell.state() == QProcess::NotRunning)
 	{
-		source_status = Status::HelperNotStarted;  // foom
+		setStatus(Status::HelperNotStarted);  // foom
 		setError(QGeoPositionInfoSource::UnknownSourceError);
 		return false;
 	}
-	source_status = Status::HelperStarting;  // foom
+	setStatus(Status::HelperStarting);  // foom
 	
 	return true;
 }
@@ -361,7 +406,7 @@ void PowershellPositionSource::powershellStateChanged(QProcess::ProcessState new
 		single_update_timer.stop();
 		if (powershell.exitStatus() != QProcess::NormalExit)
 		{
-			source_status = Status::HelperFailed;  // foom
+			setStatus(Status::HelperFailed);  // foom
 			setError(UnknownSourceError);
 		}
 		else  // foom: a status which says why there is no position stays
@@ -373,7 +418,7 @@ void PowershellPositionSource::powershellStateChanged(QProcess::ProcessState new
 			case Status::Initializing:
 			case Status::Ready:
 			case Status::NoData:
-				source_status = Status::NotStarted;
+				setStatus(Status::NotStarted);
 				break;
 			default:
 				break;
@@ -425,7 +470,7 @@ void PowershellPositionSource::processPosition(const QByteArray& line)
 	    || !date_time.isValid())
 	{
 		qDebug("PowershellPositionSource: Could not parse location '%s'", line.data());
-		source_status = Status::BadData;  // foom
+		setStatus(Status::BadData);  // foom
 		setError(UnknownSourceError);
 		return;
 	}
@@ -456,30 +501,30 @@ void PowershellPositionSource::processStatus(const QByteArray& line)
 	// Cf. https://docs.microsoft.com/en-US/dotnet/api/system.device.location.geopositionstatus
 	if (value == "Disabled")
 	{
-		source_status = Status::Disabled;  // foom
+		setStatus(Status::Disabled);  // foom
 		setError(AccessError);
 	}
 	else if (value == "Initializing")
 	{
-		source_status = Status::Initializing;  // foom
+		setStatus(Status::Initializing);  // foom
 		setError(NoError);
 	}
 	else if (value == "NoData")
 	{
 		// foom: Windows reports this at the start, too, until a provider has
 		// a position. The next status or position clears the error.
-		source_status = Status::NoData;
+		setStatus(Status::NoData);
 		setError(UnknownSourceError);
 	}
 	else if (value == "Ready")
 	{
-		source_status = Status::Ready;  // foom
+		setStatus(Status::Ready);  // foom
 		setError(NoError);
 	}
 	else
 	{
 		qDebug("PowershellPositionSource: Unknown status '%s'", line.data()+7);
-		source_status = Status::BadData;  // foom
+		setStatus(Status::BadData);  // foom
 		setError(UnknownSourceError);
 	}
 }
@@ -492,7 +537,7 @@ void PowershellPositionSource::processPermission(const QByteArray& line)
 	// Cf. https://docs.microsoft.com/en-US/dotnet/api/system.device.location.geopositionpermission
 	if (value == "Denied")
 	{
-		source_status = Status::Denied;  // foom
+		setStatus(Status::Denied);  // foom
 		setError(AccessError);
 	}
 	else if (value == "Granted")
@@ -514,7 +559,7 @@ void PowershellPositionSource::processPermission(const QByteArray& line)
 void PowershellPositionSource::helperReported()
 {
 	if (source_status == Status::HelperStarting)
-		source_status = Status::Listening;
+		setStatus(Status::Listening);
 }
 
 void PowershellPositionSource::nativePositionUpdate(const QGeoPositionInfo& position)
@@ -522,7 +567,7 @@ void PowershellPositionSource::nativePositionUpdate(const QGeoPositionInfo& posi
 	periodic_update_timer.stop();
 	single_update_timer.stop();
 	last_position = position;
-	source_status = Status::Ready;  // foom: a position is data
+	setStatus(Status::Ready);  // foom: a position is data
 	setError(NoError);
 	emit positionUpdated(last_position);
 	

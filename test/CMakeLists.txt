@@ -450,6 +450,13 @@ if(TARGET mapper-sensors)
 			target_link_libraries(gnss_offset_log_t  PRIVATE ${lib})
 		endif()
 	endforeach()
+	add_system_test(gnss_status_t)  # foom: the design notes, The reason why no position comes
+	target_link_libraries(gnss_status_t  PRIVATE mapper-sensors)
+	foreach(lib Qt5::Positioning Qt5::Network)
+		if(TARGET ${lib})
+			target_link_libraries(gnss_status_t  PRIVATE ${lib})
+		endif()
+	endforeach()
 	add_system_test(rangefinder_t)  # foom: the design notes, Rangefinder dock
 	target_link_libraries(rangefinder_t  PRIVATE mapper-sensors)
 	if(TARGET Qt5::Network)

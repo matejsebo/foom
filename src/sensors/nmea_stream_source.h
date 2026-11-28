@@ -31,6 +31,7 @@
 
 #include "nmea_fix.h"
 #include "nmea_log.h"
+#include "position_source_status.h"
 
 class QEvent;
 class QGeoPositionInfo;
@@ -89,11 +90,14 @@ private:
 	void deviceOpened();
 	void deviceLost();
 	void reportError(QGeoPositionInfoSource::Error value);
+	/** Publishes why no position comes, see position_source_status.h. */
+	void publishStatus(PositionSourceStatus::Reason reason);
 	
 	QTcpSocket* socket = nullptr;
 	QIODevice* serial = nullptr;
 	QString host;
 	quint16 port = 0;
+	QString serial_name;
 	QTimer reconnect_timer;
 	NmeaFixParser fix_parser;
 	NmeaLog sentence_log;

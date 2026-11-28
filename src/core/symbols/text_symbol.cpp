@@ -111,6 +111,7 @@ TextSymbol::TextSymbol(const TextSymbol& proto)
 , line_below_color { proto.line_below_color }
 , custom_tabs { proto.custom_tabs }
 , tab_interval { proto.tab_interval }
+, plain_space_advance { proto.plain_space_advance }
 , line_spacing { proto.line_spacing }
 , character_spacing { proto.character_spacing }
 , font_size { proto.font_size }
@@ -129,6 +130,7 @@ TextSymbol::TextSymbol(const TextSymbol& proto)
 , path_alignment { proto.path_alignment }
 , legacy_path_spacing { proto.legacy_path_spacing }
 , default_tabs { proto.default_tabs }
+, legacy_space_runs { proto.legacy_space_runs }
 , framing { proto.framing }
 , line_below { proto.line_below }
 , word_spacing { proto.word_spacing }
@@ -370,6 +372,7 @@ void TextSymbol::updateQFont()
 	qfont.setHintingPreference(QFont::PreferNoHinting);
 	qfont.setKerning(kerning);
 	metrics = QFontMetricsF(qfont);
+	plain_space_advance = metrics.horizontalAdvance(QString(QLatin1String{" "}));  // foom
 	qfont.setLetterSpacing(QFont::AbsoluteSpacing, metrics.horizontalAdvance(QString(QLatin1String{" "})) * character_spacing);
 	qfont.setWordSpacing(metrics.horizontalAdvance(QString(QLatin1String{" "})) * (word_spacing - 1));  // foom
 	
@@ -419,6 +422,8 @@ void TextSymbol::saveImpl(QXmlStreamWriter& xml, const Map& map) const
 		xml.writeAttribute(QStringLiteral("kerning"), QStringLiteral("true"));
 	if (!default_tabs)  // foom
 		xml.writeAttribute(QStringLiteral("default_tabs"), QStringLiteral("false"));
+	if (legacy_space_runs)  // foom
+		xml.writeAttribute(QStringLiteral("space_runs"), QStringLiteral("legacy"));
 	if (word_spacing != 1)  // foom
 		xml.writeAttribute(QStringLiteral("word_spacing"), QString::number(word_spacing));
 	if (indent_first != 0)  // foom
@@ -515,6 +520,7 @@ bool TextSymbol::loadImpl(QXmlStreamReader& xml, const Map& map, SymbolDictionar
 			paragraph_spacing = attributes.value(QLatin1String("paragraph_spacing")).toInt();
 			character_spacing = attributes.value(QLatin1String("character_spacing")).toFloat();
 			default_tabs = attributes.value(QLatin1String("default_tabs")) != QLatin1String("false");  // foom
+			legacy_space_runs = attributes.value(QLatin1String("space_runs")) == QLatin1String("legacy");  // foom
 			kerning = (attributes.value(QLatin1String("kerning")) == QLatin1String("true"));
 			if (attributes.hasAttribute(QLatin1String("word_spacing")))  // foom
 				word_spacing = attributes.value(QLatin1String("word_spacing")).toFloat();
@@ -617,7 +623,7 @@ bool TextSymbol::equalsImpl(const Symbol* other, Qt::CaseSensitivity case_sensit
 			line_below_distance != text->line_below_distance)
 			return false;
 	}
-	if (default_tabs != text->default_tabs)  // foom
+	if (default_tabs != text->default_tabs || legacy_space_runs != text->legacy_space_runs)  // foom
 		return false;
 	return (custom_tabs == text->custom_tabs);
 }
@@ -655,6 +661,43 @@ double TextSymbol::getNextTab(double pos) const
 	double next_tab = (floor(pos / tab_interval) + 1.0) * tab_interval;
 	Q_ASSERT(next_tab > pos);
  	return next_tab;
+}
+
+// foom
+double TextSymbol::legacySpaceRunAdvance() const
+{
+	return plain_space_advance * qMax(0.0, double(word_spacing) + double(character_spacing));
+}
+
+// foom
+std::vector<TextSymbol::SpaceRunPiece> TextSymbol::spaceRunPieces(const QString& text) const
+{
+	std::vector<SpaceRunPiece> pieces;
+	auto const space = QLatin1Char(' ');
+	auto x = 0.0;
+	auto start = 0;
+	if (legacy_space_runs)
+	{
+		auto const run_advance = legacySpaceRunAdvance();
+		for (auto i = 1; i < text.length(); ++i)
+		{
+			if (text.at(i) != space || text.at(i - 1) != space)
+				continue;
+			auto const width = metrics.horizontalAdvance(text.mid(start, i - start));
+			pieces.push_back({ start, i, x, width });
+			x += width + run_advance;
+			start = i + 1;
+		}
+	}
+	pieces.push_back({ start, text.length(), x, metrics.horizontalAdvance(text.mid(start)) });
+	return pieces;
+}
+
+// foom
+double TextSymbol::spaceRunsAdvance(const QString& text) const
+{
+	auto const pieces = spaceRunPieces(text);
+	return pieces.back().x + pieces.back().width;
 }
 
 

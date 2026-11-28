@@ -30,7 +30,9 @@
 #include "sensors/fix_gate.h"  // foom
 #include "sensors/gps_tail.h"  // foom
 #include "sensors/nmea_fix.h"  // foom
+#include "sensors/position_source_status.h"  // foom
 
+class QEvent;
 class QGeoPositionInfo;
 class QGeoPositionInfoSource;
 class QPainter;
@@ -136,9 +138,21 @@ public:
 	/// Returns false, and changes nothing, when no position is there which passed the quality gate.
 	bool setTruePosition(const MapCoordF& true_position);
 	
+	/// foom: Why no position comes, as a sentence for the user. Empty while updates are off,
+	/// while positions come, and while nothing is known to be wrong.
+	/// See the design notes, "The reason why no position comes".
+	const QString& unavailableReason() const { return unavailable_reason; }
+	/// foom: The message, followed by the reason why no position comes when there is one.
+	QString withUnavailableReason(const QString& message) const;
+	/// foom: The sentence for what a position source reports of itself; empty for PositionSourceStatus::None.
+	static QString statusText(const PositionSourceStatus& status);
+	
 protected:
 	/// Handles blinking.
 	void timerEvent(QTimerEvent* e) override;
+	
+	/// foom: Hears when the position source changes what it reports of itself.
+	bool eventFilter(QObject* watched, QEvent* event) override;
 	
 signals:
 	/// Is emitted whenever a new position update happens.
@@ -166,6 +180,9 @@ signals:
 	/// (writing is true), and when it finds that it cannot write that file (writing is false).
 	void sentenceLogChanged(const QString& file, bool writing);
 	
+	/// foom: Is emitted when the reason why no position comes changes; it is empty when there is none.
+	void unavailableReasonChanged(const QString& reason);
+	
 private slots:
     void positionUpdated(const QGeoPositionInfo& info);
 	void error();
@@ -176,6 +193,7 @@ private:
 	void updateMapWidget();
 	void paintTail(QPainter* painter);  // foom
 	void checkSentenceLog();  // foom
+	void updateUnavailableReason();  // foom
 	
 	/**
 	 * A lightweight utility for sinusoidal pulsating opacity.
@@ -232,6 +250,10 @@ private:
 	bool has_position_offset = false;        // foom
 	QString sentence_log_file;               // foom
 	QString sentence_log_error;              // foom
+	QString unavailable_reason;              // foom
+	int source_error = -1;                   // foom: the error which the source reported last, or -1
+	bool updates_started = false;            // foom
+	bool update_timed_out = false;           // foom
 };
 
 

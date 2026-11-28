@@ -47,6 +47,7 @@
 #include "core/objects/object.h"
 #include "core/objects/text_object.h"
 #include "core/renderables/renderable.h"
+#include "core/symbols/path_text_layout.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
@@ -71,6 +72,7 @@ private slots:
 	void initTestCase();
 	void wordSpacingTest();
 	void defaultTabsTest();
+	void spaceRunsTest();
 	void fontWeightTest();
 	void indentTest();
 	void justifyTest();
@@ -240,6 +242,192 @@ void TextSymbolTest::defaultTabsTest()
 	QVERIFY(importer->doImport());
 	QVERIFY(reloaded.getSymbol(0)->asText()->usesDefaultTabs());
 	QVERIFY(!reloaded.getSymbol(1)->asText()->usesDefaultTabs());
+}
+
+void TextSymbolTest::spaceRunsTest()
+{
+	// the design notes, "Runs of spaces"
+	Map map;
+	auto* black = addColor(map, QStringLiteral("Black"), MapColorCmyk(0.0f, 0.0f, 0.0f, 1.0f));
+	auto* plain = makeSymbol(map, black);
+	auto* own = makeSymbol(map, black);
+	auto* legacy = makeSymbol(map, black);
+	QVERIFY(!own->hasLegacySpaceRuns());
+	legacy->setLegacySpaceRuns(true);
+	QVERIFY(legacy->hasLegacySpaceRuns());
+	QVERIFY(!own->equals(legacy));
+
+	auto const scaling = plain->calculateInternalScaling();
+	auto const space = plain->getFontMetrics().horizontalAdvance(QStringLiteral(" ")) / scaling;
+	QVERIFY(space > 0.5);
+
+	auto const width = [scaling](const TextSymbol* symbol, const QString& text) {
+		TextObject object(symbol);
+		object.setText(text);
+		object.setAnchorPosition(MapCoord(0.0, 0.0));
+		object.prepareLineInfos();
+		return object.getLineInfo(0)->width / scaling;
+	};
+	auto const one_space = QStringLiteral("n n");
+	auto const three_spaces = QStringLiteral("n   n");
+
+	struct Spacing
+	{
+		double character;  // as the symbol has it: after every character, of a space
+		double word;       // as the symbol has it: the space itself, of a space
+		double further;    // what a space after the first of a row adds in legacy mode, of a space
+	};
+	// The format has the character spacing between letters only, so its word
+	// spacing is the sum of the two of the symbol, and that is the width of
+	// every space of a row. In its terms the rows are 0 and 100 percent,
+	// 30 and 100, 70 and 100, 30 and 130, 0 and 150, and 0 and 30.
+	for (auto const& spacing : { Spacing{0.0, 1.0, 1.0}, Spacing{0.3, 0.7, 1.0}, Spacing{0.7, 0.3, 1.0}, Spacing{0.3, 1.0, 1.3}, Spacing{0.0, 1.5, 1.5}, Spacing{0.0, 0.3, 0.3} })
+	{
+		for (auto* symbol : { own, legacy })
+		{
+			symbol->setCharacterSpacing(spacing.character);
+			symbol->setWordSpacing(spacing.word);
+		}
+		QByteArray const row = QByteArray::number(spacing.character) + ' ' + QByteArray::number(spacing.word);
+
+		// A symbol of the program is set as before: the line is one part, as wide as the font has it.
+		QVERIFY2(std::abs(width(own, three_spaces) - own->getFontMetrics().horizontalAdvance(three_spaces) / scaling) < 0.001, row);
+		QVERIFY2(std::abs(legacy->legacySpaceRunAdvance() / scaling - spacing.further * space) < 0.001, row);
+
+		// One space is the same in both.
+		QVERIFY2(std::abs(width(legacy, one_space) - width(own, one_space)) < 0.001, row);
+		// The one space between two words has that width too.
+		QVERIFY2(std::abs(width(legacy, one_space) - width(legacy, QStringLiteral("nn")) - spacing.further * space) < 0.001, row);
+		// Every further space of the row adds its share.
+		QVERIFY2(std::abs(width(legacy, three_spaces) - width(legacy, one_space) - 2 * spacing.further * space) < 0.001, row);
+		QVERIFY2(std::abs(width(legacy, QStringLiteral("n  n")) - width(legacy, one_space) - spacing.further * space) < 0.001, row);
+		// Two rows in a line, and a row at the start of the line.
+		QVERIFY2(std::abs(width(legacy, QStringLiteral("n  n   n")) - width(legacy, QStringLiteral("n n n")) - 3 * spacing.further * space) < 0.001, row);
+		QVERIFY2(std::abs(width(legacy, QStringLiteral("   n")) - width(legacy, QStringLiteral(" n")) - 2 * spacing.further * space) < 0.001, row);
+	}
+
+	// From the right edge of the first letter, three spaces are 3.3 spaces wide
+	// with 30 and 100 percent in the file, and 4.5 with 0 and 150. The font
+	// alone, which gives the word spacing once to a row, makes them 3.9 and 3.5.
+	auto const gap = [&width, space](TextSymbol* symbol, const QString& text) {
+		return (width(symbol, text) - width(symbol, QStringLiteral("nn"))) / space + symbol->characterSpacingFactor();
+	};
+	legacy->setCharacterSpacing(0.3);
+	legacy->setWordSpacing(0.7);
+	own->setCharacterSpacing(0.3);
+	own->setWordSpacing(0.7);
+	QVERIFY2(std::abs(gap(legacy, three_spaces) - 3.3) < 0.001, QByteArray::number(gap(legacy, three_spaces)));
+	QVERIFY2(std::abs(gap(legacy, one_space) - 1.3) < 0.001, QByteArray::number(gap(legacy, one_space)));
+	QVERIFY2(std::abs(gap(own, three_spaces) - 3.9) < 0.001, QByteArray::number(gap(own, three_spaces)));
+	legacy->setCharacterSpacing(0.0);
+	legacy->setWordSpacing(1.5);
+	own->setCharacterSpacing(0.0);
+	own->setWordSpacing(1.5);
+	QVERIFY2(std::abs(gap(legacy, three_spaces) - 4.5) < 0.001, QByteArray::number(gap(legacy, three_spaces)));
+	QVERIFY2(std::abs(gap(own, three_spaces) - 3.5) < 0.001, QByteArray::number(gap(own, three_spaces)));
+
+	// The cursor follows: before and after every space of the row.
+	{
+		auto const further = 1.5 * space * scaling;
+		TextObject object(legacy);
+		object.setText(three_spaces);
+		object.setAnchorPosition(MapCoord(0.0, 0.0));
+		object.prepareLineInfos();
+		auto const* line = object.getLineInfo(0);
+		auto const x0 = line->getX(0);
+		auto const n = legacy->getFontMetrics().horizontalAdvance(QStringLiteral("n"));
+		QVERIFY(std::abs(line->getX(1) - x0 - n) < 0.01);
+		QVERIFY(std::abs(line->getX(2) - line->getX(1) - 1.5 * space * scaling) < 0.01);
+		QVERIFY(std::abs(line->getX(3) - line->getX(2) - further) < 0.01);
+		QVERIFY(std::abs(line->getX(4) - line->getX(3) - further) < 0.01);
+		QVERIFY(std::abs(line->getX(5) - line->getX(4) - n) < 0.01);
+		QVERIFY(std::abs(line->getX(5) - x0 - line->width) < 0.01);
+		for (int index = 0; index <= 5; ++index)
+			QCOMPARE(line->getIndex(line->getX(index) + 0.01), index);
+	}
+
+	// The letters are drawn where the layout has them.
+	auto const right_of = [&map](TextSymbol* s, const QString& text) {
+		auto* object = new TextObject(s);
+		object->setText(text);
+		object->setAnchorPosition(MapCoord(10.0, 10.0));
+		object->setHorizontalAlignment(TextObject::AlignLeft);
+		map.addObject(object);
+		object->update();
+		auto const right = object->getExtent().right();
+		map.deleteObject(object);
+		return right;
+	};
+	QVERIFY(std::abs(right_of(legacy, three_spaces) - right_of(legacy, one_space) - 3.0 * space) < 0.01);
+	QVERIFY(std::abs(right_of(legacy, three_spaces) - right_of(own, three_spaces) - 1.0 * space) < 0.01);
+
+	// Text with a tab: the part behind the tab is as wide as its rows of spaces make it.
+	legacy->setCustomTabs({ 20000, 40000 });
+	QVERIFY(std::abs(right_of(legacy, QStringLiteral("n\tn   n")) - right_of(legacy, QStringLiteral("n\tn n")) - 3.0 * space) < 0.01);
+	legacy->setCustomTabs({});
+
+	// Text on a path: the letters stand along the path as they stand in a line.
+	{
+		auto const caret = [&map](TextSymbol* s, const QString& text) {
+			s->setFollowsPath(true);
+			auto* object = new TextObject(s);
+			object->setText(text);
+			object->setAnchorPath({ MapCoord(10.0, 50.0), MapCoord(90.0, 50.0) });
+			map.addObject(object);
+			auto const offsets = s->layoutPathText(object).caret_offsets;
+			map.deleteObject(object);
+			s->setFollowsPath(false);
+			return offsets;
+		};
+		auto const legacy_one = caret(legacy, one_space);
+		auto const legacy_three = caret(legacy, three_spaces);
+		auto const own_three = caret(own, three_spaces);
+		QCOMPARE(int(legacy_three.size()), 6);
+		QVERIFY(std::abs(legacy_three[2] - legacy_one[2]) < 0.001);
+		QVERIFY(std::abs(legacy_three[3] - legacy_three[2] - 1.5 * space) < 0.001);
+		QVERIFY(std::abs(legacy_three[4] - legacy_three[3] - 1.5 * space) < 0.001);
+		QVERIFY(std::abs(legacy_three[5] - legacy_one[3] - 3.0 * space) < 0.001);
+		QVERIFY(std::abs(legacy_three[5] - own_three[5] - 1.0 * space) < 0.001);
+	}
+
+	// In a box, a line is broken by the width which it has with its rows of spaces:
+	// here the line is wider in legacy mode, and a box which holds the one does not hold the other.
+	// (With the word spacing 1.5 the font sets five spaces 5.5 spaces wide, legacy mode 7.5.)
+	{
+		auto const text = QStringLiteral("nn     nn");
+		auto const lines = [&map](TextSymbol* s, const QString& text, double box_width) {
+			auto* object = makeBoxText(map, s, text, box_width, TextObject::AlignLeft);
+			object->prepareLineInfos();
+			auto const count = object->getNumLines();
+			map.deleteObject(object);
+			return count;
+		};
+		auto const legacy_width = width(legacy, text);
+		auto const own_width = width(own, text);
+		QVERIFY(legacy_width > own_width + space);
+		QCOMPARE(lines(legacy, text, legacy_width + 0.5), 1);
+		QCOMPARE(lines(own, text, own_width + 0.5), 1);
+		QVERIFY(lines(legacy, text, own_width + 0.5) > 1);
+		QCOMPARE(lines(own, text, legacy_width + 0.5), 1);
+	}
+
+	// The file keeps the mode for the one symbol which has it.
+	XMLFileFormat format;
+	QBuffer buffer;
+	QVERIFY(buffer.open(QIODevice::ReadWrite));
+	auto exporter = format.makeExporter({}, &map, nullptr);
+	exporter->setDevice(&buffer);
+	QVERIFY(exporter->doExport());
+	QCOMPARE(QString::fromUtf8(buffer.data()).count(QLatin1String("space_runs=\"legacy\"")), 1);
+	QVERIFY(buffer.seek(0));
+	Map reloaded;
+	auto importer = format.makeImporter({}, &reloaded, nullptr);
+	importer->setDevice(&buffer);
+	QVERIFY(importer->doImport());
+	QVERIFY(!reloaded.getSymbol(0)->asText()->hasLegacySpaceRuns());
+	QVERIFY(!reloaded.getSymbol(1)->asText()->hasLegacySpaceRuns());
+	QVERIFY(reloaded.getSymbol(2)->asText()->hasLegacySpaceRuns());
+	QVERIFY(reloaded.getSymbol(2)->equals(legacy));
 }
 
 void TextSymbolTest::fontWeightTest()
@@ -516,6 +704,9 @@ void TextSymbolTest::ocdRoundTripTest()
 	// after a space too, so the file's word spacing is the sum of the two: 30 and 180.
 	QVERIFY(std::abs(loaded->characterSpacingFactor() - 0.3) < 0.001);
 	QVERIFY(loaded->usesKerning());
+	// A symbol read from an OCD file sets rows of spaces the legacy way.
+	QVERIFY(!symbol->hasLegacySpaceRuns());
+	QVERIFY(loaded->hasLegacySpaceRuns());
 	{
 		auto const& bytes = buffer.data();
 		auto const u16 = [&bytes](int at) { return quint16(quint8(bytes[at])) | quint16(quint8(bytes[at + 1])) << 8; };

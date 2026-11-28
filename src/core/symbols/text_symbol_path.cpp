@@ -154,8 +154,10 @@ PathTextLayout TextSymbol::layoutPathText(const TextObject* text_object) const
 	auto const& font_metrics = getFontMetrics();
 	auto const scaling = calculateInternalScaling();  // text units per mm
 	std::vector<double> advance(std::size_t(n) + 1);
+	// A row of spaces set the legacy way is as wide here as in a text which does not follow a path.
+	auto const legacy_runs = legacy_space_runs && text.contains(QLatin1String("  "));
 	for (int i = 0; i <= n; ++i)
-		advance[std::size_t(i)] = font_metrics.horizontalAdvance(text.left(i)) / scaling;
+		advance[std::size_t(i)] = (legacy_runs ? spaceRunsAdvance(text.left(i)) : font_metrics.horizontalAdvance(text.left(i))) / scaling;
 	// Where a letter begins: with kerning, the text up to and with the letter less the letter's own advance.
 	std::vector<double> origin(std::size_t(n) + 1);
 	for (int i = 0; i < n; ++i)

@@ -461,6 +461,34 @@ void justifyLine(std::vector<TextObjectPartInfo>& part_infos, double right_edge,
 	part_infos = std::move(words);
 }
 
+/** foom: Returns true if the text has a row of spaces. */
+bool hasSpaceRun(const QString& text)
+{
+	return text.contains(QLatin1String("  "));
+}
+
+/**
+ * foom: Splits the parts of a line at the rows of spaces which are set the
+ * legacy way, so that the letters, the cursor and the underline follow.
+ * See the design notes, "Runs of spaces".
+ */
+void splitSpaceRuns(std::vector<TextObjectPartInfo>& part_infos, const TextSymbol& symbol)
+{
+	std::vector<TextObjectPartInfo> pieces;
+	pieces.reserve(part_infos.size());
+	for (auto const& part : part_infos)
+	{
+		if (!hasSpaceRun(part.part_text))
+		{
+			pieces.push_back(part);
+			continue;
+		}
+		for (auto const& piece : symbol.spaceRunPieces(part.part_text))
+			pieces.push_back({ part.part_text.mid(piece.start, piece.end - piece.start), part.start_index + piece.start, part.start_index + piece.end, part.part_x + piece.x, piece.width, part.metrics });
+	}
+	part_infos = std::move(pieces);
+}
+
 }  // namespace
 
 
@@ -479,6 +507,8 @@ void TextObject::prepareLineInfos() const
 	double const indent_first = indented_alignment ? scaling * 0.001 * text_symbol->getIndentFirst() : 0.0;
 	double const indent_other = indented_alignment ? scaling * 0.001 * text_symbol->getIndentOther() : 0.0;
 	bool paragraph_start = true;
+	// foom: rows of spaces set the legacy way, see the design notes, "Runs of spaces".
+	bool const legacy_space_runs = text_symbol->hasLegacySpaceRuns();
 	
 	bool word_wrap = ! hasSingleAnchor();
 	double box_width  = word_wrap ? (scaling * getBoxWidth())  : 0.0;
@@ -538,6 +568,8 @@ void TextObject::prepareLineInfos() const
 			
 			QString part = text.mid(part_start, part_end - part_start);
 			double part_width = metrics.boundingRect(part).width();
+			if (legacy_space_runs && hasSpaceRun(part))  // foom
+				part_width = text_symbol->spaceRunsAdvance(part);
 			
 			if (word_wrap)
 			{
@@ -564,6 +596,8 @@ void TextObject::prepareLineInfos() const
 					part_end = new_part_end;
 					part = text.mid(part_start, part_end - part_start);
 					part_width = metrics.horizontalAdvance(part);
+					if (legacy_space_runs && hasSpaceRun(part))  // foom
+						part_width = text_symbol->spaceRunsAdvance(part);
 					line_end = part_end;
 				}
 			}
@@ -584,6 +618,11 @@ void TextObject::prepareLineInfos() const
 		if (h_align == TextObject::AlignJustify && word_wrap && !paragraph_end && part_infos.size() == 1)  // foom
 		{
 			justifyLine(part_infos, line_x + box_width, metrics);
+			line_width = part_infos.back().part_x + part_infos.back().width - line_x;
+		}
+		else if (legacy_space_runs)  // foom: a justified line spreads its spaces by its own rule
+		{
+			splitSpaceRuns(part_infos, *text_symbol);
 			line_width = part_infos.back().part_x + part_infos.back().width - line_x;
 		}
 		
