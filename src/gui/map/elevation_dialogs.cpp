@@ -955,17 +955,21 @@ VegetationHeightDialog::VegetationHeightDialog(QWidget* parent)
 		item->setForeground(colour.isValid() && colour.lightness() < 128 ? QBrush(Qt::white) : QBrush(Qt::black));
 	});
 	auto* add_button = new QPushButton(tr("Add class"));
+	auto* split_button = new QPushButton(tr("Split class"));
+	split_button->setObjectName(QStringLiteral("split_class_button"));
+	split_button->setToolTip(tr("Splits the selected class in two at the middle of its heights."));
 	auto* remove_button = new QPushButton(tr("Remove class"));
 	auto* load_button = new QPushButton(tr("Load..."));
 	auto* save_button = new QPushButton(tr("Save..."));
 	auto* reset_button = new QPushButton(tr("Reset to default"));
 	connect(add_button, &QPushButton::clicked, this, &VegetationHeightDialog::addClass);
+	connect(split_button, &QPushButton::clicked, this, &VegetationHeightDialog::splitClass);
 	connect(remove_button, &QPushButton::clicked, this, &VegetationHeightDialog::removeClass);
 	connect(load_button, &QPushButton::clicked, this, &VegetationHeightDialog::loadClasses);
 	connect(save_button, &QPushButton::clicked, this, &VegetationHeightDialog::saveClasses);
 	connect(reset_button, &QPushButton::clicked, this, [this]() { setClasses(defaultHeightClasses()); });
 	auto* class_buttons = new QHBoxLayout();
-	for (auto* button : { add_button, remove_button, load_button, save_button, reset_button })
+	for (auto* button : { add_button, split_button, remove_button, load_button, save_button, reset_button })
 	{
 		class_buttons->addWidget(button);
 		class_widgets.push_back(button);
@@ -1081,6 +1085,26 @@ void VegetationHeightDialog::addClass()
 	class_table->setItem(row, 1, new QTableWidgetItem(QString::number(from + 10.0, 'g', 6)));
 	class_table->setItem(row, 2, new QTableWidgetItem(QStringLiteral("#ffffff")));
 	class_table->setItem(row, 3, new QTableWidgetItem(QStringLiteral("#ffffff")));
+}
+
+void VegetationHeightDialog::splitClass()
+{
+	// the design notes, "Split class".
+	std::vector<HeightClass> classes;
+	QString error;
+	if (!readClasses(classes, &error))
+	{
+		QMessageBox::warning(this, tr("Split class"), error);
+		return;
+	}
+	auto const row = class_table->currentRow();
+	if (row < 0 || !splitHeightClass(classes, std::size_t(row)))
+	{
+		QMessageBox::information(this, tr("Split class"), tr("Select the class to split."));
+		return;
+	}
+	setClasses(classes);
+	class_table->setCurrentCell(row, 0);
 }
 
 void VegetationHeightDialog::removeClass()

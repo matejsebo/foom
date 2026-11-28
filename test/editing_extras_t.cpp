@@ -25,6 +25,7 @@
 #include <QtGlobal>
 #include <QtTest>
 #include <QAction>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDateTimeEdit>
@@ -39,6 +40,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QString>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QVariant>
@@ -62,10 +64,12 @@
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
+#include "elevation/raster_products.h"
 #include "fileformats/file_format.h"
 #include "fileformats/file_format_registry.h"
 #include "fileformats/file_import_export.h"
 #include "gui/main_window.h"
+#include "gui/map/elevation_dialogs.h"
 #include "gui/map/map_editor.h"
 #include "gui/map/map_widget.h"
 #include "gui/map/numeric_entry_bar.h"
@@ -732,6 +736,49 @@ private slots:
 		QCOMPARE(aids->loadGuidesFrom(path, &error), -1);
 		QVERIFY(!error.isEmpty());
 		QCOMPARE(int(map.map->guides().list.size()), 1);
+	}
+
+	/** The design notes, "Split class". */
+	void splitHeightClass()
+	{
+		std::vector<HeightClass> classes = {
+			{ 0.0, 2.0, qRgb(1, 2, 3), qRgb(4, 5, 6) },
+			{ 2.0, 12.0, qRgb(0, 0, 0), qRgb(255, 128, 64) },
+			{ 12.0, 30.0, qRgb(7, 8, 9), qRgb(10, 11, 12) },
+		};
+		auto const before = classes;
+		QVERIFY(!OpenOrienteering::splitHeightClass(classes, 3));
+		QCOMPARE(int(classes.size()), 3);
+		QVERIFY(OpenOrienteering::splitHeightClass(classes, 1));
+		QCOMPARE(int(classes.size()), 4);
+		QCOMPARE(classes[1].from, 2.0);
+		QCOMPARE(classes[1].to, 7.0);
+		QCOMPARE(classes[1].from_color, qRgb(0, 0, 0));
+		QCOMPARE(classes[1].to_color, qRgb(128, 64, 32));
+		QCOMPARE(classes[2].from, 7.0);
+		QCOMPARE(classes[2].to, 12.0);
+		QCOMPARE(classes[2].from_color, qRgb(128, 64, 32));
+		QCOMPARE(classes[2].to_color, qRgb(255, 128, 64));
+		QCOMPARE(classes[0].to, before[0].to);
+		QCOMPARE(classes[0].to_color, before[0].to_color);
+		QCOMPARE(classes[3].from, before[2].from);
+		QCOMPARE(classes[3].from_color, before[2].from_color);
+
+		VegetationHeightDialog dialog(nullptr);
+		auto* table = dialog.findChild<QTableWidget*>();
+		auto* button = dialog.findChild<QPushButton*>(QStringLiteral("split_class_button"));
+		QVERIFY(table && button);
+		QCOMPARE(int(dialog.options().classes.size()), 4);
+		table->setCurrentCell(2, 0);
+		button->click();
+		auto const split = dialog.options().classes;
+		QCOMPARE(int(split.size()), 5);
+		QCOMPARE(split[2].from, 2.0);
+		QCOMPARE(split[2].to, 7.0);
+		QCOMPARE(split[3].from, 7.0);
+		QCOMPARE(split[3].to, 12.0);
+		QCOMPARE(split[4].from, 12.0);
+		QCOMPARE(table->currentRow(), 2);
 	}
 };
 

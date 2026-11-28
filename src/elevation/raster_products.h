@@ -152,6 +152,13 @@ struct HeightClass
 std::vector<HeightClass> defaultHeightClasses();
 
 /**
+ * Splits the class in two at the middle of its heights; the halves meet in the
+ * colour halfway between its two colours, so the raster stays as it was.
+ * Returns false for an index outside the list.
+ */
+bool splitHeightClass(std::vector<HeightClass>& classes, std::size_t index);
+
+/**
  * Colours the heights of vegetation (surface model minus terrain model) through the classes.
  *
  * Heights below the first class take its first colour, above the last its last colour;
