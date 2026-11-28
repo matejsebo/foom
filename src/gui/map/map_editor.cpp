@@ -214,6 +214,7 @@
 #include "gui/map/course_punch_dialog.h"  // foom
 #include "gui/map/route_settings_dialog.h"  // foom
 #include "gui/map/course_report_dialog.h"  // foom
+#include "gui/map/course_descriptions_dialog.h"  // foom
 #include "gui/map/course_statistics_dialog.h"  // foom
 #include "check/issue.h"
 #include "check/legibility.h"
@@ -1545,6 +1546,7 @@ void MapEditorController::createActions()
 	// foom: the design notes, "Statistics and the consistency check"
 	course_statistics_act = newAction("course-statistics", tr("Statistics..."), this, SLOT(courseStatisticsClicked()), nullptr, tr("Show the statistics of the courses, their legs and the event."));
 	course_report_act = newAction("course-report", tr("Print report..."), this, SLOT(courseReportClicked()), "print.png", tr("Show the consistency check and the statistics of the courses as a report which can be printed and saved."));  // foom
+	course_descriptions_act = newAction("course-descriptions", tr("Print control descriptions..."), this, SLOT(courseDescriptionsClicked()), "print.png", tr("Print the control descriptions of the courses alone, in symbols or in text, or save them as a PDF file."));  // foom
 	course_check_act = newAction("course-check", tr("Consistency check"), this, SLOT(runCourseCheck()), nullptr, tr("Check the courses, the controls and their descriptions, and list what is found in the issues window."));
 	// foom: the design notes, "Interchange: IOF XML, GPX and KML"
 	course_export_iof_act = newAction("course-export-iof", tr("Export courses (IOF XML 3.0)..."), this, SLOT(exportCoursesIofClicked()), nullptr, tr("Write the course objects, the courses and the classes as course data of the IOF Data Standard 3.0."));
@@ -2108,6 +2110,7 @@ void MapEditorController::createMenuAndToolbars()
 	courses_menu->addAction(course_preview_act);  // foom
 	courses_menu->addAction(course_export_maps_act);
 	courses_menu->addAction(course_print_maps_act);  // foom
+	courses_menu->addAction(course_descriptions_act);  // foom
 	courses_menu->addAction(course_canvases_act);
 	courses_menu->addSeparator();
 	courses_menu->addAction(course_routes_analyse_act);
@@ -6066,6 +6069,18 @@ void MapEditorController::courseReportClicked()
 	if (title.isEmpty())
 		title = QFileInfo(window->currentPath()).completeBaseName();
 	CourseReportDialog dialog(map, title, window);
+	dialog.exec();
+}
+
+// foom: the design notes, "A sheet of control descriptions"
+void MapEditorController::courseDescriptionsClicked()
+{
+	if (map->courseData().courses.empty())
+	{
+		QMessageBox::information(window, tr("Print control descriptions"), tr("The map has no courses."));
+		return;
+	}
+	CourseDescriptionsDialog dialog(map, window);
 	dialog.exec();
 }
 

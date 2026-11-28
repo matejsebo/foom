@@ -55,6 +55,7 @@
 
 #include "job.h"
 #include "background_steps.h"  // foom
+#include "course_steps.h"  // foom
 #include "generator_steps.h"  // foom
 #include "mapper_config.h"
 #include "check/issue.h"  // foom
@@ -1561,6 +1562,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	{
 		validateBackgroundStep(step, map_open);
 	}
+	else if (isCourseStep(name))  // foom
+	{
+		validateCourseStep(step, map_open);
+	}
 	else
 	{
 		p.fail(QString::fromLatin1("unknown step \"%1\"").arg(name));
@@ -1613,6 +1618,8 @@ StepResult StepRunner::run(const Step& step)
 		return runGeneratorStep(*map, step);
 	if (isBackgroundStep(name))  // foom
 		return runBackgroundStep(*map, map_path, job, step);
+	if (isCourseStep(name))  // foom
+		return runCourseStep(*map, map_path, job, step);
 	if (name == QLatin1String("field-copy-create"))
 		return fieldCopyCreate(step);
 	if (name == QLatin1String("merge-from-file"))

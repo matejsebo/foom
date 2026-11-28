@@ -115,6 +115,7 @@ set(Mapper_Common_SRCS
   course/course_compose.cpp  # foom
   course/course_data.cpp  # foom
   course/course_description.cpp  # foom
+  course/course_description_sheet.cpp  # foom
   course/course_diagram.cpp  # foom
   course/course_edit.cpp  # foom
   course/course_interchange.cpp  # foom
@@ -300,6 +301,7 @@ set(Mapper_Common_SRCS
   gui/map/bookmark_dialog.cpp
   gui/map/course_bulk_dialog.cpp  # foom
   gui/map/course_canvases_dialog.cpp  # foom
+  gui/map/course_descriptions_dialog.cpp  # foom
   gui/map/course_maps_dialog.cpp  # foom
   gui/map/course_punch_dialog.cpp  # foom
   gui/map/course_report_dialog.cpp  # foom

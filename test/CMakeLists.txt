@@ -309,6 +309,9 @@ add_system_test(course_symbols_t)  # foom: the design notes, FOOM's course symbo
 add_system_test(course_compose_t)  # foom: the design notes, Composing a course and the bulk commands
 add_system_test(course_report_t)  # foom: the design notes, Statistics and the consistency check
 add_system_test(course_punch_t)  # foom: the design notes, Punching unit ids
+add_system_test(course_description_sheet_t)  # foom: the design notes, A sheet of control descriptions
+target_compile_definitions(course_description_sheet_t PRIVATE "FOOM_CLI_EXECUTABLE=\"$<TARGET_FILE:foom-cli>\"")
+add_dependencies(course_description_sheet_t foom-cli)
 add_system_test(course_interchange_t)  # foom: the design notes, Interchange: IOF XML, GPX and KML
 add_system_test(background_extents_t)  # foom: the design notes, Canvases: load extent from background map
 add_system_test(course_relay_t)  # foom: the design notes, Relays: variations, variants and their allocation
