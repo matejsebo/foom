@@ -33,6 +33,8 @@ This window is opened by clicking the menu item Templates -&gt; Template Setup W
 
 Each item can be hidden or shown using the check box on the left. Furthermore, layers can be set to transparent by entering an opacity percentage.
 
+The entries which FOOM adds to this window (map services, favourite templates, block out, dim, colour infrared) are described in [Map services](map_services.md) and [Template additions](template_extras.md).
+
 #### Opening templates
 
 Click the button "Open..." in the template setup window and select the file to be loaded as a template. See [types of templates](#template-types) for the list of supported file formats.
