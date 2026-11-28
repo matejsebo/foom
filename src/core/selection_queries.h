@@ -60,6 +60,9 @@ enum class DateKind { Created, Modified };
 /// Objects created, or last modified, from one time to another (seconds since the epoch), both included.
 std::vector<Object*> findByDate(const MapPart& part, DateKind kind, qint64 from, qint64 to);
 
+/// Objects created or last modified at or after the time (seconds since the epoch).
+std::vector<Object*> findChangedSince(const MapPart& part, qint64 since);
+
 /**
  * A comparison of one property of the objects with a value.
  */

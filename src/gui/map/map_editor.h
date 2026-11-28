@@ -985,6 +985,10 @@ public slots:
 	/** foom: Selects the line texts whose path is too short for their text; returns their number. */
 	int selectLineTextTooShort();
 	int selectByDate(int kind, qint64 from, qint64 to);
+	/** foom: Selects the objects of the current part created or changed since the map was last saved, or loaded when it was not saved since; returns their number. */
+	int selectSinceLastSave();
+	/** foom: When the map was last saved or loaded here, in seconds since the epoch; 0 for a map which was neither. */
+	qint64 lastSavedTime() const { return last_saved_time; }
 	int selectByProperty(const PropertyQuery& query);
 	int selectByIndex(int number);
 	void selectNext();
@@ -1710,6 +1714,8 @@ private:
 	QAction* select_self_intersecting_act = {};  // foom
 	QAction* select_invalid_act = {};  // foom
 	QAction* select_by_date_act = {};  // foom
+	QAction* select_since_save_act = {};  // foom
+	qint64 last_saved_time = 0;  // foom
 	QAction* select_by_property_act = {};  // foom
 	QAction* select_by_index_act = {};  // foom
 	QAction* select_next_act = {};  // foom

@@ -26,12 +26,19 @@
 #include <QtTest>
 #include <QAction>
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDateTimeEdit>
+#include <QDir>
 #include <QHash>
 #include <QMetaObject>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
+#include <QPushButton>
+#include <QRadioButton>
 #include <QString>
+#include <QTemporaryDir>
+#include <QUuid>
 
 #include "global.h"
 #include "core/georeferencing.h"
@@ -40,6 +47,7 @@
 #include "core/map_coord.h"
 #include "core/map_part.h"
 #include "core/map_view.h"
+#include "core/selection_queries.h"
 #include "core/symbol_tools.h"
 #include "core/symbol_tree.h"
 #include "core/objects/object.h"
@@ -50,10 +58,13 @@
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
+#include "fileformats/file_format.h"
+#include "fileformats/file_format_registry.h"
 #include "gui/main_window.h"
 #include "gui/map/map_editor.h"
 #include "gui/map/map_widget.h"
 #include "gui/map/numeric_entry_bar.h"
+#include "gui/map/selection_dialogs.h"
 #include "gui/widgets/symbol_render_widget.h"
 #include "gui/widgets/symbol_widget.h"
 #include "tools/draw_circle_tool.h"
@@ -506,6 +517,79 @@ private slots:
 		join_action->trigger();
 		groups_action->trigger();
 		QVERIFY(!autoJoinEnabled() && !autoJoinAcrossGroups());
+	}
+
+	/** The design notes, "Since last save". */
+	void selectSinceLastSave()
+	{
+		BasicMap map;
+		auto* part = map.map->getCurrentPart();
+		std::vector<Object*> objects;
+		for (auto y : { 0.0, 10.0, 20.0 })
+		{
+			objects.push_back(straightLine(map.line, y));
+			map.map->addObject(objects.back());
+		}
+		auto const setTimes = [&objects](std::size_t i, qint64 created, qint64 modified) {
+			objects[i]->setIdentity(objects[i]->uuid(), created, modified);
+		};
+
+		// (1) The query.
+		setTimes(0, 1000, 5000);
+		setTimes(1, 2000, 4000);
+		setTimes(2, 3000, 6000);
+		QCOMPARE(findChangedSince(*part, 4500), (std::vector<Object*>{ objects[0], objects[2] }));
+		QVERIFY(findChangedSince(*part, 7000).empty());
+		QCOMPARE(int(findChangedSince(*part, 0).size()), 3);
+
+		// (2) The editor: a new map, then saved, then loaded.
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const path = QDir(dir.path()).filePath(QStringLiteral("saved.omap"));
+		auto const* format = FileFormats.findFormat("XML");
+		QVERIFY(format);
+		QUuid second_uuid;
+		{
+			Editor editor(map.map);
+			QVERIFY(editor.editor->getAction("select-since-save"));
+			QCOMPARE(editor.editor->lastSavedTime(), qint64(0));
+			QCOMPARE(editor.editor->selectSinceLastSave(), 3);
+			auto const now = QDateTime::currentSecsSinceEpoch();
+			setTimes(0, now - 2000, now - 1000);
+			setTimes(1, now - 2000, now + 1000);
+			setTimes(2, now - 2000, now - 1000);
+			second_uuid = objects[1]->uuid();
+			QVERIFY(editor.editor->saveTo(path, *format));
+			QVERIFY(editor.editor->lastSavedTime() >= now);
+			QVERIFY(editor.editor->lastSavedTime() <= QDateTime::currentSecsSinceEpoch());
+			QCOMPARE(editor.editor->selectSinceLastSave(), 1);
+			QCOMPARE(map.map->getFirstSelectedObject(), objects[1]);
+		}
+		{
+			auto* window = new MainWindow();
+			auto* controller = new MapEditorController(MapEditorController::MapEditor);
+			auto const before = QDateTime::currentSecsSinceEpoch();
+			QVERIFY(controller->loadFrom(path, *format, window));
+			window->setController(controller);
+			QVERIFY(controller->lastSavedTime() >= before);
+			QCOMPARE(controller->getMap()->getCurrentPart()->getNumObjects(), 3);
+			QCOMPARE(controller->selectSinceLastSave(), 1);
+			QCOMPARE(controller->getMap()->getFirstSelectedObject()->uuid(), second_uuid);
+			window->deleteLater();
+		}
+
+		// (3) The dialog's button.
+		{
+			SelectByDateDialog dialog(nullptr, 86400 * 365);
+			auto* button = dialog.findChild<QPushButton*>(QStringLiteral("since_save_button"));
+			QVERIFY(button);
+			button->click();
+			QCOMPARE(dialog.from(), qint64(86400 * 365));
+			QCOMPARE(dialog.kind(), DateKind::Modified);
+			QVERIFY(dialog.to() >= QDateTime::currentSecsSinceEpoch());
+			SelectByDateDialog plain(nullptr);
+			QVERIFY(!plain.findChild<QPushButton*>(QStringLiteral("since_save_button")));
+		}
 	}
 };
 

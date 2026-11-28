@@ -30,6 +30,7 @@ class QCheckBox;
 class QComboBox;
 class QDateTimeEdit;
 class QDoubleSpinBox;
+class QPushButton;
 class QRadioButton;
 class QWidget;
 
@@ -45,7 +46,8 @@ class SelectByDateDialog : public QDialog
 {
 Q_OBJECT
 public:
-	explicit SelectByDateDialog(QWidget* parent);
+	/** With a time of the last save (seconds since the epoch, 0 for never), the dialog has the button "Since last save". */
+	explicit SelectByDateDialog(QWidget* parent, qint64 last_saved = -1);
 	~SelectByDateDialog() override;
 	
 	DateKind kind() const;
@@ -57,6 +59,7 @@ private:
 	QRadioButton* modified_button;
 	QDateTimeEdit* from_edit;
 	QDateTimeEdit* to_edit;
+	QPushButton* since_save_button = nullptr;
 };
 
 

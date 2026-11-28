@@ -324,6 +324,14 @@ std::vector<Object*> findByDate(const MapPart& part, DateKind kind, qint64 from,
 }
 
 
+std::vector<Object*> findChangedSince(const MapPart& part, qint64 since)
+{
+	return collect(part, [since](const Object* object) {
+		return object->createdTime() >= since || object->modifiedTime() >= since;
+	});
+}
+
+
 std::vector<Object*> findByProperty(const MapPart& part, const PropertyQuery& query)
 {
 	auto const real = query.property != PropertyQuery::Vertices && query.property != PropertyQuery::TextLength;

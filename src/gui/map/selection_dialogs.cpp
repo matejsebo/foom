@@ -27,6 +27,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QString>
 #include <QTime>
@@ -51,7 +52,7 @@ void finish(QDialog* dialog, QFormLayout* form)
 
 
 
-SelectByDateDialog::SelectByDateDialog(QWidget* parent)
+SelectByDateDialog::SelectByDateDialog(QWidget* parent, qint64 last_saved)
 : QDialog(parent)
 {
 	// the design notes, "Selection queries".
@@ -69,6 +70,18 @@ SelectByDateDialog::SelectByDateDialog(QWidget* parent)
 	form->addRow(modified_button);
 	form->addRow(tr("From:"), from_edit);
 	form->addRow(tr("To:"), to_edit);
+	if (last_saved >= 0)
+	{
+		// the design notes, "Since last save": the time of the save to the end of today.
+		since_save_button = new QPushButton(tr("Since last save"));
+		since_save_button->setObjectName(QStringLiteral("since_save_button"));
+		form->addRow(since_save_button);
+		connect(since_save_button, &QPushButton::clicked, this, [this, last_saved]() {
+			modified_button->setChecked(true);
+			from_edit->setDateTime(QDateTime::fromSecsSinceEpoch(last_saved));
+			to_edit->setDateTime(QDateTime(QDate::currentDate(), QTime(23, 59, 59)));
+		});
+	}
 	finish(this, form);
 }
 

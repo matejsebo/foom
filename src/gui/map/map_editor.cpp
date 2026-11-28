@@ -799,6 +799,7 @@ bool MapEditorController::saveTo(const QString& path, const FileFormat& format)
 		return false;
 	
 	map->setHasUnsavedChanges(false);
+	last_saved_time = Object::currentTime();  // foom
 	map->undoManager().setClean();
 	window->showStatusBarMessage(tr("Map saved"), 1000);
 	return true;
@@ -915,6 +916,7 @@ bool MapEditorController::loadFrom(const QString& path, const FileFormat& format
 	});
 	setMapAndView(map, main_view);
 	map->setHasUnsavedChanges(false);
+	last_saved_time = Object::currentTime();  // foom
 	if (!importer->warnings().empty())
 	{
 		// Display warnings asynchronously, so that map and templates get visible.
@@ -1438,6 +1440,7 @@ void MapEditorController::createActions()
 	select_invalid_act = newAction("select-invalid", tr("Select objects with invalid geometry"), this, SLOT(selectInvalid()));  // foom
 	select_line_text_too_short_act = newAction("select-line-text-too-short", tr("Select line text objects with too short a line"), this, SLOT(selectLineTextTooShort()));  // foom
 	select_by_date_act = newAction("select-by-date", tr("Select objects by date..."), this, SLOT(selectByDateClicked()));  // foom
+	select_since_save_act = newAction("select-since-save", tr("Select objects changed since last save"), this, SLOT(selectSinceLastSave()));  // foom
 	select_by_property_act = newAction("select-by-property", tr("Select objects by property..."), this, SLOT(selectByPropertyClicked()));  // foom
 	select_by_index_act = newAction("select-by-index", tr("Select object by index..."), this, SLOT(selectByIndexClicked()));  // foom
 	select_next_act = newAction("select-next", tr("Select next object"), this, SLOT(selectNext()));  // foom
@@ -1748,6 +1751,7 @@ void MapEditorController::createMenuAndToolbars()
 	edit_menu->addAction(select_by_index_act);  // foom
 	edit_menu->addAction(select_by_property_act);  // foom
 	edit_menu->addAction(select_by_date_act);  // foom
+	edit_menu->addAction(select_since_save_act);  // foom
 	edit_menu->addAction(select_duplicates_act);  // foom
 	edit_menu->addAction(select_self_intersecting_act);  // foom
 	edit_menu->addAction(select_invalid_act);  // foom
@@ -5178,6 +5182,12 @@ int MapEditorController::selectByDate(int kind, qint64 from, qint64 to)
 	return selectFound(findByDate(*map->getCurrentPart(), DateKind(kind), from, to));
 }
 
+// foom: the design notes, "Since last save"
+int MapEditorController::selectSinceLastSave()
+{
+	return selectFound(findChangedSince(*map->getCurrentPart(), last_saved_time));
+}
+
 int MapEditorController::selectByProperty(const PropertyQuery& query)
 {
 	return selectFound(findByProperty(*map->getCurrentPart(), query));
@@ -5221,7 +5231,7 @@ void MapEditorController::showSelectedObject()
 
 void MapEditorController::selectByDateClicked()
 {
-	SelectByDateDialog dialog(window);
+	SelectByDateDialog dialog(window, last_saved_time);
 	if (dialog.exec() == QDialog::Accepted)
 		selectByDate(int(dialog.kind()), dialog.from(), dialog.to());
 }
