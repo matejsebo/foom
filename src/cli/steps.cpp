@@ -771,6 +771,7 @@ void parseCourseMapPrint(const Params& p, CourseMapExportOptions& options)
 	if (p.has("stretch_y"))
 		options.stretch_y = p.requireNumber("stretch_y");
 	options.mirror = p.optionalBool("mirror", false);
+	options.black = p.optionalBool("black", false);
 	if (p.has("offset_x"))
 		options.offset_x = p.requireNumber("offset_x");
 	if (p.has("offset_y"))
@@ -1475,7 +1476,7 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	{
 		p.requireMap(map_open);
 		p.checkKnown({ "folder", "courses", "relay", "extent", "scale", "canvases", "routes", "format", "placing",
-		               "content", "intensity", "line_width", "stretch_x", "stretch_y", "mirror", "offset_x", "offset_y" });
+		               "content", "intensity", "line_width", "stretch_x", "stretch_y", "mirror", "black", "offset_x", "offset_y" });
 		p.requireString("folder");
 		parseCourseNames(p);
 		parseRelayMaps(p);

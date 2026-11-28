@@ -73,6 +73,7 @@ private:
 	QDoubleSpinBox* stretch_x_spin;
 	QDoubleSpinBox* stretch_y_spin;
 	QCheckBox* mirror_check;
+	QCheckBox* black_check;
 	QDoubleSpinBox* offset_x_spin;
 	QDoubleSpinBox* offset_y_spin;
 	QComboBox* relay_box;

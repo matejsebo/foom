@@ -121,6 +121,8 @@ CourseMapsDialog::CourseMapsDialog(const Map* map, const QString& folder, QWidge
 	offset_y_spin->setToolTip(tr("Upwards"));
 	mirror_check = new QCheckBox(tr("Mirror"));
 	mirror_check->setObjectName(QStringLiteral("course-maps-mirror"));
+	black_check = new QCheckBox(tr("Print black"));
+	black_check->setObjectName(QStringLiteral("course-maps-black"));
 	auto const pair = [](QWidget* first, QWidget* second) {
 		auto* widget = new QWidget();
 		auto* row = new QHBoxLayout(widget);
@@ -157,6 +159,7 @@ CourseMapsDialog::CourseMapsDialog(const Map* map, const QString& folder, QWidge
 	form->addRow(tr("Stretch:"), pair(stretch_x_spin, stretch_y_spin));
 	form->addRow(tr("Adjustment:"), pair(offset_x_spin, offset_y_spin));
 	form->addRow(QString{}, mirror_check);
+	form->addRow(QString{}, black_check);
 	form->addRow(tr("Relays:"), relay_box);
 	form->addRow(tr("Extent:"), extent_box);
 	form->addRow(QString{}, canvases_check);
@@ -229,6 +232,7 @@ CourseMapExportOptions CourseMapsDialog::options() const
 		result.stretch_x = stretch_x_spin->value();
 		result.stretch_y = stretch_y_spin->value();
 		result.mirror = mirror_check->isChecked();
+		result.black = black_check->isChecked();
 		result.offset_x = offset_x_spin->value();
 		result.offset_y = offset_y_spin->value();
 	}
@@ -284,7 +288,7 @@ void CourseMapsDialog::updateEnabled()
 	line_width_spin->setEnabled(pdf);
 	auto const course_only = content == int(CourseMapContent::CourseOnly);
 	for (auto* widget : { static_cast<QWidget*>(stretch_x_spin), static_cast<QWidget*>(stretch_y_spin), static_cast<QWidget*>(offset_x_spin),
-	                      static_cast<QWidget*>(offset_y_spin), static_cast<QWidget*>(mirror_check) })
+	                      static_cast<QWidget*>(offset_y_spin), static_cast<QWidget*>(mirror_check), static_cast<QWidget*>(black_check) })
 		widget->setEnabled(course_only);
 }
 

@@ -257,6 +257,8 @@ struct CourseMapExportOptions
 	double stretch_y = 100.0;
 	/** Course only: left and right swapped about the middle of the print area. */
 	bool mirror = false;
+	/** Course only: every colour but white is printed black. */
+	bool black = false;
 	/** Course only: the adjustment to the right and upwards, in mm, -25 to 25. */
 	double offset_x = 0.0;
 	double offset_y = 0.0;
