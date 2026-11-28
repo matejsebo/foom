@@ -956,7 +956,7 @@ void readCourse2(QXmlStreamReader& xml, InFile& file)
 void readFile2(QXmlStreamReader& xml, InFile& file)
 {
 	file.version = QStringLiteral("2.0.3");
-	// The standard does not say which way y runs; upwards, as in the files of the standard 3.0 which were seen.
+	// The standard does not say which way y runs; upwards, as this program writes the files of the standard 3.0.
 	file.y_up = true;
 	while (xml.readNextStartElement())
 	{
