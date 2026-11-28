@@ -162,6 +162,15 @@ An elevation grid which is open stays as it was read. Save the map and open it a
 are read for the new system.
 
 
+A map which has no coordinate reference system yet is not changed with this command but given its
+system in the dialog of **Map > Georeferencing...** (see [Georeferencing](georeferencing.md)).
+There **Load from .prj file...** reads the system from the projection file which comes with a
+shapefile, a raster or a point cloud: a file with the coordinate reference system as well-known text.
+When the system is one with an EPSG code, the dialog shows that code, otherwise the PROJ specification
+of the system. The file must hold a projected system; a file with a geographic system is refused with
+*The coordinate reference system is not projected. The map needs one with coordinates in metres or feet.*
+
+
 ### Center map in drawing area...
 
 Moves the map on the paper without moving it in the world. This is for a map whose objects lie far from

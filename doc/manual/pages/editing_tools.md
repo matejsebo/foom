@@ -126,6 +126,22 @@ A path which is too short for its text is found by **Edit > Select line text obj
 (see [Topology commands](topology.md)).
 
 
+### Inserting a character by its code
+
+While a text is written or edited with **Write text**, the small toolbar beside the text has
+**Insert glyph...** (*Insert a character by its code*) after the alignment buttons.
+It opens the *Insert Glyph* dialog:
+
+- **Character code (hex):** takes the Unicode number of a character as hexadecimal digits, such as `00E9`.
+  **Character:** shows the character in the font of the text symbol, and a message says when the digits
+  are no character.
+- **Special characters:** is a table of characters which are often needed and are on few keyboards:
+  the degree, plus-minus and multiplication signs, dashes and quotation marks, arrows, fractions
+  and others. A click on one puts its code into the field; its tool tip gives the code.
+
+**OK** puts the character at the cursor of the text, in place of the selected characters if there are any.
+
+
 ### Reshape
 
 **Tools > Reshape** replaces a stretch of a line or of an area border by a newly drawn one.
