@@ -84,7 +84,7 @@ struct CourseStatistics
 		CourseObject::Kind kind = CourseObject::Control;
 		/** The courses which have an item of the object. */
 		QStringList courses;
-		/** The runners of these courses. */
+		/** The runners of these courses; of a relay the runs of its runners which visit the object. */
 		int runners = 0;
 	};
 	
@@ -95,6 +95,7 @@ struct CourseStatistics
 		/** The straight from where the one is left to where the other is entered, in m; negative when it is not known. */
 		double length_m = -1.0;
 		QStringList courses;
+		/** The runners of the courses; of a relay the runs of its runners which have the leg. */
 		int runners = 0;
 	};
 	
@@ -117,7 +118,7 @@ struct CourseStatistics
 	std::vector<CourseRow> courses;
 	/** Start, control, marked route and finish, in this order and by their numbers. */
 	std::vector<ObjectRow> objects;
-	/** The legs of the courses without variations, the most used first. */
+	/** The legs of the courses, of a relay those of its variants, the most used first. */
 	std::vector<LegRow> legs;
 	
 	/** The controls, which are the rows, and the courses, which are the columns. */
@@ -136,7 +137,7 @@ struct CourseStatistics
 	/** The groups of courses with the same items. */
 	std::vector<QStringList> identical;
 	QStringList without_start_or_finish;
-	/** The courses with variations: not looked at for legs and directions. */
+	/** The courses with variations: their legs are not looked at for their directions. */
 	QStringList not_verified;
 };
 

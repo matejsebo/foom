@@ -224,7 +224,7 @@ QString statisticsHtml(const CourseStatistics& statistics, bool hide_single_legs
 	
 	if (!statistics.not_verified.isEmpty())
 	{
-		html += heading(3, tr("Courses with variations, which are not looked at for legs and directions"));
+		html += heading(3, tr("Courses with variations, whose legs are not looked at for their directions"));
 		html += QLatin1String("<p>") + escaped(statistics.not_verified.join(QLatin1String(", "))) + QLatin1String("</p>\n");
 	}
 	return html;

@@ -205,6 +205,49 @@ bool isFeature(int cell)
 	return cell >= 1000 && cell < 8000;
 }
 
+/// What the runners of a relay run: for every team and leg the items of its variant which have a place.
+struct RelayRuns
+{
+	/// False for a course without variations, and for one whose structure has a fault.
+	bool valid = false;
+	/// The items of every variant, by leg and branches.
+	std::vector<std::vector<CourseItem>> variants;
+	/// The items of every run of a runner, by the allocation of the teams of its class.
+	std::vector<std::vector<CourseItem>> runs;
+};
+
+RelayRuns relayRunsOf(const CourseData& data, const Course& course)
+{
+	RelayRuns result;
+	if (!hasVariation(course))
+		return result;
+	auto const structure = relayStructure(course);
+	if (!structure.isValid())
+		return result;
+	result.valid = true;
+	auto const placed = [&course, &structure](const RelayVariant& variant) {
+		std::vector<CourseItem> items;
+		for (auto const& item : relayVariantItems(course, structure, variant))
+		{
+			if (hasPlace(item.type))
+				items.push_back(item);
+		}
+		return items;
+	};
+	for (auto const& variant : relayVariants(structure))
+		result.variants.push_back(placed(variant));
+	auto const allocation = allocateRelay(structure, relayTeams(data, course.name).count);
+	if (allocation.ok)
+	{
+		for (auto const& team : allocation.teams)
+		{
+			for (auto const& variant : team)
+				result.runs.push_back(placed(variant));
+		}
+	}
+	return result;
+}
+
 }  // namespace
 
 
@@ -254,7 +297,15 @@ CourseStatistics courseStatistics(const Map& map, const CourseData& data, double
 			statistics.not_verified.push_back(course.name);
 	}
 	
-	// The course objects.
+	// The course objects. The runners of a relay are counted by their runs: a team of three legs
+	// visits the start three times, and a control in one of three branches once.
+	std::map<QString, RelayRuns> relay_runs;
+	for (auto const& course : data.courses)
+	{
+		auto runs = relayRunsOf(data, course);
+		if (runs.valid)
+			relay_runs.emplace(course.name, std::move(runs));
+	}
 	for (auto const& object : data.objects)
 	{
 		if (!hasPlace(object.kind))
@@ -264,7 +315,19 @@ CourseStatistics courseStatistics(const Map& map, const CourseData& data, double
 		row.kind = object.kind;
 		row.courses = coursesUsing(data, object.code);
 		for (auto const& course : qAsConst(row.courses))
-			row.runners += runnersOf(data, course);
+		{
+			auto const relay = relay_runs.find(course);
+			if (relay == relay_runs.end())
+			{
+				row.runners += runnersOf(data, course);
+				continue;
+			}
+			for (auto const& run : relay->second.runs)
+			{
+				if (std::any_of(begin(run), end(run), [&object](const CourseItem& item) { return item.code == object.code; }))
+					++row.runners;
+			}
+		}
 		statistics.objects.push_back(row);
 	}
 	std::stable_sort(begin(statistics.objects), end(statistics.objects), [](const CourseStatistics::ObjectRow& lhs, const CourseStatistics::ObjectRow& rhs) {
@@ -327,6 +390,38 @@ CourseStatistics courseStatistics(const Map& map, const CourseData& data, double
 		opposite.forward = leg.courses;
 		opposite.backward = statistics.legs[back->second].courses;
 		statistics.opposite.push_back(opposite);
+	}
+	// The legs of the relays, variant by variant; they are not looked at for the directions above.
+	for (auto const& relay : relay_runs)
+	{
+		auto const addLegs = [&](const std::vector<CourseItem>& items, bool as_run) {
+			for (std::size_t i = 1; i < items.size(); ++i)
+			{
+				auto const key = std::make_pair(items[i - 1].code, items[i].code);
+				auto found = leg_index.find(key);
+				if (found == leg_index.end())
+				{
+					CourseStatistics::LegRow row;
+					row.from = key.first;
+					row.to = key.second;
+					auto const from = placeOf(map, data, row.from);
+					auto const to = placeOf(map, data, row.to);
+					if (from.known && to.known)
+						row.length_m = distance(from.exit, to.entry) * metres_per_mm;
+					found = leg_index.emplace(key, statistics.legs.size()).first;
+					statistics.legs.push_back(row);
+				}
+				auto& row = statistics.legs[found->second];
+				if (as_run)
+					++row.runners;
+				else if (!row.courses.contains(relay.first))
+					row.courses.push_back(relay.first);
+			}
+		};
+		for (auto const& variant : relay.second.variants)
+			addLegs(variant, false);
+		for (auto const& run : relay.second.runs)
+			addLegs(run, true);
 	}
 	std::stable_sort(begin(statistics.opposite), end(statistics.opposite), [](const CourseStatistics::OppositeLegs& lhs, const CourseStatistics::OppositeLegs& rhs) {
 		return codeLess(lhs.first, rhs.first);
@@ -466,7 +561,7 @@ QString courseEventText(const CourseStatistics& statistics)
 	
 	if (!statistics.not_verified.isEmpty())
 	{
-		lines << QString{} << tr("Courses with variations, which are not looked at for legs and directions");
+		lines << QString{} << tr("Courses with variations, whose legs are not looked at for their directions");
 		for (auto const& course : statistics.not_verified)
 			lines << course;
 	}
