@@ -240,6 +240,8 @@ private slots:
 	void missingCourseTest();
 	void importTest();
 	void importChoicesTest();
+	void iof2ImportTest();
+	void reportTest();
 	void kmzTest();
 	void gpxImportTest();
 };
@@ -380,6 +382,131 @@ void RunnerCoursesTest::importChoicesTest()
 		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("event.foom") }}),
 	});
 	QCOMPARE(refused.exit_code, 1);
+}
+
+
+
+/// IOF XML 2.0.3 in, Accept (6)
+void RunnerCoursesTest::iof2ImportTest()
+{
+	{
+		QFile old(file("old.xml"));
+		QVERIFY(old.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		old.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE CourseData SYSTEM \"IOFdata.dtd\">\n"
+		          "<CourseData><IOFVersion version=\"2.0.3\"/>\n"
+		          "<StartPoint><StartPointCode>S5</StartPointCode><MapPosition x=\"0\" y=\"0\"/></StartPoint>\n"
+		          "<Control><ControlCode>41</ControlCode><MapPosition x=\"20\" y=\"-4\"/></Control>\n"
+		          "<Course><CourseName>Old</CourseName><CourseVariation><CourseVariationId>0</CourseVariationId><CourseLength>200</CourseLength>"
+		          "<StartPointCode>S5</StartPointCode><CourseControl><Sequence>1</Sequence><ControlCode>41</ControlCode></CourseControl>"
+		          "</CourseVariation></Course>\n</CourseData>\n");
+	}
+	auto place = [this](const char* name) {
+		Map map;
+		if (!loadMap(map, file(name)))
+			return MapCoordF(-999.0, -999.0);
+		auto const* control = map.courseData().findObject(QStringLiteral("41"));
+		auto const* object = control ? map.findObject(control->object) : nullptr;
+		return object ? object->asPoint()->getCoordF() : MapCoordF(-999.0, -999.0);
+	};
+	
+	auto result = runJob("old.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }}),
+		stepOf("save-as", {{ QStringLiteral("path"), QStringLiteral("old-up.foom") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	auto const log = result.logOf("import-courses");
+	QCOMPARE(log.value(QLatin1String("version")).toString(), QStringLiteral("2.0.3"));
+	QCOMPARE(log.value(QLatin1String("objects_added")).toInt(), 2);
+	QCOMPARE(log.value(QLatin1String("courses_added")).toInt(), 1);
+	QVERIFY(std::abs(place("old-up.foom").x() - 20.0) < 0.01);
+	QVERIFY(std::abs(place("old-up.foom").y() - 4.0) < 0.01);
+	
+	result = runJob("old-down.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }, { QStringLiteral("y_axis"), QStringLiteral("down") }}),
+		stepOf("save-as", {{ QStringLiteral("path"), QStringLiteral("old-down.foom") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(std::abs(place("old-down.foom").y() + 4.0) < 0.01);
+	QCOMPARE(place("old-down.foom").x(), place("old-up.foom").x());
+	
+	// IOF XML 2.0.3 out, Accept (4)
+	result = runJob("old-out.json", {
+		openEvent(),
+		stepOf("export-courses", {{ QStringLiteral("path"), QStringLiteral("written.xml") }, { QStringLiteral("version"), QStringLiteral("2.0.3") }}),
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("written.xml") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(readFile("written.xml").contains("<IOFVersion version=\"2.0.3\"/>"));
+	QCOMPARE(result.logOf("import-courses").value(QLatin1String("version")).toString(), QStringLiteral("2.0.3"));
+	QCOMPARE(result.logOf("import-courses").value(QLatin1String("objects_added")).toInt(), 4);
+	for (auto const& fault : QList<QJsonObject>{
+			 {{ QStringLiteral("path"), QStringLiteral("bad.xml") }, { QStringLiteral("version"), QStringLiteral("4") }},
+			 {{ QStringLiteral("path"), QStringLiteral("bad.gpx") }, { QStringLiteral("version"), QStringLiteral("2.0.3") }} })
+	{
+		auto const refused = runJob("old-out-bad.json", { openEvent(), stepOf("export-courses", fault) });
+		QVERIFY2(refused.exit_code == 2, refused.all().constData());
+		QVERIFY2(refused.all().contains("version"), refused.all().constData());
+	}
+	
+	result = runJob("old-bad.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }, { QStringLiteral("y_axis"), QStringLiteral("sideways") }}),
+	});
+	QCOMPARE(result.exit_code, 2);
+	QVERIFY2(result.all().contains("y_axis"), result.all().constData());
+}
+
+
+
+/// The printed report: head line, page numbers and the legs of one course, Accept (15)
+void RunnerCoursesTest::reportTest()
+{
+	auto const result = runJob("report.json", {
+		openEvent(),
+		stepOf("course-report", {{ QStringLiteral("out"), QStringLiteral("report.pdf") }}),
+		stepOf("course-report", {
+			{ QStringLiteral("out"), QStringLiteral("report.html") },
+			{ QStringLiteral("statistics"), false },
+			{ QStringLiteral("title"), QStringLiteral("Spring <Cup>") },
+			{ QStringLiteral("date"), QStringLiteral("2026-11-21") },
+		}),
+		stepOf("course-report", {
+			{ QStringLiteral("out"), QStringLiteral("legs.htm") },
+			{ QStringLiteral("check"), false },
+			{ QStringLiteral("hide_single_legs"), true },
+			{ QStringLiteral("header"), false },
+		}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(readFile("report.pdf").startsWith("%PDF-"));
+	QVERIFY2(result.out.contains("\"pages\":"), result.all().constData());
+	auto const html = QString::fromUtf8(readFile("report.html"));
+	QVERIFY(html.contains(QStringLiteral("<h1>Spring &lt;Cup&gt;</h1>")));
+	QVERIFY(html.contains(QStringLiteral("2026-11-21")));
+	QVERIFY(html.contains(QStringLiteral("<h2>Consistency check</h2>")));
+	QVERIFY(!html.contains(QStringLiteral("<h2>Statistics</h2>")));
+	auto const legs = QString::fromUtf8(readFile("legs.htm"));
+	QVERIFY(legs.contains(QStringLiteral("<h2>Statistics</h2>")));
+	QVERIFY(!legs.contains(QStringLiteral("<h2>Consistency check</h2>")));
+	QVERIFY(legs.contains(QStringLiteral("Legs of one course only, which are left out:")));
+	
+	// What is wrong in a job is found before anything runs.
+	QList<QJsonObject> const faults = {
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("date"), QStringLiteral("tomorrow") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.txt") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("paper"), QStringLiteral("a4") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("check"), false }, { QStringLiteral("statistics"), false }},
+		{{ QStringLiteral("title"), QStringLiteral("No file") }},
+	};
+	for (auto const& fault : faults)
+	{
+		auto const refused = runJob("report-bad.json", { openEvent(), stepOf("course-report", fault) });
+		QVERIFY2(refused.exit_code == 2, refused.all().constData());
+	}
+	QVERIFY(readFile("bad.pdf").isEmpty());
 }
 
 

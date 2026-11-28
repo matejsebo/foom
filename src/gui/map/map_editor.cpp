@@ -214,6 +214,9 @@
 #include "gui/map/course_punch_dialog.h"  // foom
 #include "gui/map/route_settings_dialog.h"  // foom
 #include "gui/map/course_report_dialog.h"  // foom
+#include "gui/map/course_descriptions_dialog.h"  // foom
+#include "gui/map/course_compare_dialog.h"  // foom
+#include "course/course_compare.h"  // foom
 #include "gui/map/course_statistics_dialog.h"  // foom
 #include "check/issue.h"
 #include "check/legibility.h"
@@ -1545,14 +1548,17 @@ void MapEditorController::createActions()
 	// foom: the design notes, "Statistics and the consistency check"
 	course_statistics_act = newAction("course-statistics", tr("Statistics..."), this, SLOT(courseStatisticsClicked()), nullptr, tr("Show the statistics of the courses, their legs and the event."));
 	course_report_act = newAction("course-report", tr("Print report..."), this, SLOT(courseReportClicked()), "print.png", tr("Show the consistency check and the statistics of the courses as a report which can be printed and saved."));  // foom
+	course_compare_act = newAction("course-compare", tr("Compare with file..."), this, SLOT(courseCompareClicked()), nullptr, tr("List what the course objects, the courses and the classes of this map and of another file have differently."));  // foom
+	course_descriptions_act = newAction("course-descriptions", tr("Print control descriptions..."), this, SLOT(courseDescriptionsClicked()), "print.png", tr("Print the control descriptions of the courses alone, in symbols or in text, or save them as a PDF file."));  // foom
 	course_check_act = newAction("course-check", tr("Consistency check"), this, SLOT(runCourseCheck()), nullptr, tr("Check the courses, the controls and their descriptions, and list what is found in the issues window."));
 	// foom: the design notes, "Interchange: IOF XML, GPX and KML"
 	course_export_iof_act = newAction("course-export-iof", tr("Export courses (IOF XML 3.0)..."), this, SLOT(exportCoursesIofClicked()), nullptr, tr("Write the course objects, the courses and the classes as course data of the IOF Data Standard 3.0."));
+	course_export_iof2_act = newAction("course-export-iof2", tr("Export courses (IOF XML 2.0.3)..."), this, SLOT(exportCoursesIof2Clicked()), nullptr, tr("Write the course objects, the courses and the classes as course data of the IOF Data Standard 2.0.3, for programs which do not read 3.0."));
 	course_export_gpx_act = newAction("course-export-gpx", tr("Export courses (GPX)..."), this, SLOT(exportCoursesGpxClicked()), nullptr, tr("Write start, controls and finish as waypoints and the courses as tracks."));
 	course_export_kml_act = newAction("course-export-kml", tr("Export courses (KML)..."), this, SLOT(exportCoursesKmlClicked()), nullptr, tr("Write start, controls and finish as placemarks and the courses as lines."));
 	course_export_kmz_act = newAction("course-export-kmz", tr("Export courses (KMZ)..."), this, SLOT(exportCoursesKmzClicked()), nullptr, tr("Write the placemarks and lines of the courses together with a picture of the map, or of the map of the course."));
 	course_import_geodata_act = newAction("course-import-gpx-kml", tr("Import GPX or KML..."), this, SLOT(importGeodataCoursesClicked()), nullptr, tr("Take waypoints as course objects, and tracks which start and end at course objects as courses."));
-	course_import_iof_act = newAction("course-import-iof", tr("Import IOF XML..."), this, SLOT(importIofCoursesClicked()), nullptr, tr("Take course objects, courses and classes from course data of the IOF Data Standard 3.0."));
+	course_import_iof_act = newAction("course-import-iof", tr("Import IOF XML..."), this, SLOT(importIofCoursesClicked()), nullptr, tr("Take course objects, courses and classes from course data of the IOF Data Standard 3.0 or 2.0.3."));
 	// foom: the design notes, "Relays: variations, variants and their allocation"
 	course_canvases_act = newAction("course-canvases", tr("Canvases..."), this, SLOT(courseCanvasesClicked()), nullptr, tr("Say for which courses which extent of the map is printed, at which scale and with which course symbols."));
 	course_routes_analyse_act = newAction("course-routes-analyse", tr("Analyse routes of the course"), this, SLOT(analyseCourseRoutesClicked()), nullptr, tr("Search the fastest route of every leg of the course which is chosen in the course dock, and draw the routes over the map."));
@@ -2099,8 +2105,10 @@ void MapEditorController::createMenuAndToolbars()
 	courses_menu->addAction(course_statistics_act);
 	courses_menu->addAction(course_check_act);
 	courses_menu->addAction(course_report_act);  // foom
+	courses_menu->addAction(course_compare_act);  // foom
 	courses_menu->addSeparator();
 	courses_menu->addAction(course_export_iof_act);
+	courses_menu->addAction(course_export_iof2_act);  // foom
 	courses_menu->addAction(course_export_gpx_act);
 	courses_menu->addAction(course_export_kml_act);
 	courses_menu->addAction(course_export_kmz_act);
@@ -2108,6 +2116,7 @@ void MapEditorController::createMenuAndToolbars()
 	courses_menu->addAction(course_preview_act);  // foom
 	courses_menu->addAction(course_export_maps_act);
 	courses_menu->addAction(course_print_maps_act);  // foom
+	courses_menu->addAction(course_descriptions_act);  // foom
 	courses_menu->addAction(course_canvases_act);
 	courses_menu->addSeparator();
 	courses_menu->addAction(course_routes_analyse_act);
@@ -6069,6 +6078,46 @@ void MapEditorController::courseReportClicked()
 	dialog.exec();
 }
 
+// foom: the design notes, "Compare files"
+void MapEditorController::courseCompareClicked()
+{
+	auto const title = tr("Compare course files");
+	auto const filter = QString(tr("Map files (*.foom *.omap *.xmap *.ocd)") + QLatin1String(";;") + tr("All files (*.*)"));
+	auto const path = QFileDialog::getOpenFileName(window, title, QFileInfo(window->currentPath()).path(), filter);
+	if (path.isEmpty())
+		return;
+	Map other;
+	auto importer = FileFormats.makeImporter(path, other, nullptr);
+	if (!importer || !importer->doImport())
+	{
+		QMessageBox::warning(window, title, tr("The file cannot be opened."));
+		return;
+	}
+	CourseComparisonOptions options;
+	options.first_name = QFileInfo(window->currentPath()).fileName();
+	options.second_name = QFileInfo(path).fileName();
+	if (options.first_name.isEmpty())
+		options.first_name = tr("this map");
+	if (options.first_name == options.second_name)
+	{
+		options.first_name = window->currentPath();
+		options.second_name = path;
+	}
+	CourseCompareDialog dialog(courseComparisonText(compareCourses(*map, other, options), options), window);
+	dialog.exec();
+}
+// foom: the design notes, "A sheet of control descriptions"
+void MapEditorController::courseDescriptionsClicked()
+{
+	if (map->courseData().courses.empty())
+	{
+		QMessageBox::information(window, tr("Print control descriptions"), tr("The map has no courses."));
+		return;
+	}
+	CourseDescriptionsDialog dialog(map, window);
+	dialog.exec();
+}
+
 int MapEditorController::runCourseCheck()
 {
 	last_check = [this]() { return checkCourses(*map, map->courseData()); };
@@ -6158,6 +6207,31 @@ void MapEditorController::exportCoursesIofClicked()
 	exportCourses(window, map, CourseFileKind::IofXml);
 }
 
+// foom: the design notes, "Interchange: IOF XML 2.0.3 out"
+void MapEditorController::exportCoursesIof2Clicked()
+{
+	auto const title = tr("Export courses (IOF XML 2.0.3)");
+	if (map->courseData().isEmpty())
+	{
+		QMessageBox::information(window, title, tr("The map has no course objects and no courses."));
+		return;
+	}
+	auto path = QFileDialog::getSaveFileName(window, title, QFileInfo(window->currentPath()).path(), tr("IOF XML files (*.xml)"));
+	if (path.isEmpty())
+		return;
+	if (QFileInfo(path).suffix().isEmpty())
+		path += QLatin1String(".xml");
+	auto const report = writeIofCourseFile2(*map, path);
+	if (!report.ok)
+	{
+		QMessageBox::warning(window, title, report.error);
+		return;
+	}
+	QString message = tr("%n file(s) were written.", nullptr, report.files.size());
+	if (!report.skipped_courses.isEmpty())
+		message += QLatin1Char('\n') + tr("Left out, for a fault of their variations or for having no control: %1.").arg(report.skipped_courses.join(QLatin1String(", ")));
+	QMessageBox::information(window, title, message);
+}
 void MapEditorController::exportCoursesGpxClicked()
 {
 	exportCourses(window, map, CourseFileKind::Gpx);
@@ -6287,6 +6361,8 @@ void MapEditorController::importIofCoursesClicked()
 		lines << tr("Variants of relays which the map has, not imported as courses: %1.").arg(report.relay_variants);
 	if (report.taped_routes > 0)
 		lines << tr("Taped routes of the file, which have no objects and were left out: %1.").arg(report.taped_routes);
+	if (!report.courses_empty.isEmpty())
+		lines << tr("Courses of the file which state no controls, not imported: %1.").arg(report.courses_empty.join(separator));
 	QMessageBox::information(window, title, lines.join(QLatin1Char('\n')));
 }
 

@@ -79,6 +79,7 @@ void ComposeCourseTool::updateStatusText()
 	QString text;
 	auto const remove = tr("<b>%1+Click</b>: Remove from the course. ").arg(ModifierKey::control());
 	auto const on_line = tr("<b>Click on a line</b>: Insert a control there. ");
+	auto const drag = tr("<b>Drag</b>: Move a control. ");
 	switch (course_composer.refusal())
 	{
 	case CourseComposer::NoCourse:
@@ -93,9 +94,9 @@ void ComposeCourseTool::updateStatusText()
 		else if (course_composer.isEmpty())
 			text = tr("<b>Click</b>: Add the start. ");
 		else if (course_composer.isComplete())
-			text = on_line + remove;
+			text = on_line + drag + remove;
 		else
-			text = tr("<b>Click</b>: Add a control. ") + tr("<b>Double click</b>: Add the finish. ") + on_line + remove;
+			text = tr("<b>Click</b>: Add a control. ") + tr("<b>Double click</b>: Add the finish. ") + on_line + drag + remove;
 	}
 	if (!message.isEmpty())
 		text = message + QLatin1String(" | ") + text;
@@ -118,6 +119,8 @@ void ComposeCourseTool::say(const CourseComposer::Result& result)
 		message = tr("%1 stands there already.").arg(result.code);
 		break;
 	default:
+		if (result.outcome == CourseComposer::Moved)
+			message = tr("%1 was moved.").arg(result.code);
 		break;
 	}
 	updateStatusText();
@@ -145,10 +148,38 @@ void ComposeCourseTool::clickRelease()
 }
 
 
+void ComposeCourseTool::dragStart()
+{
+	// A drag which begins on a start, a control or a finish moves it.
+	dragged_code = (active_modifiers & Qt::ControlModifier) ? QString() : course_composer.movableAt(click_pos_map, reach());
+	updateDirtyRect();
+}
+
+
+void ComposeCourseTool::dragMove()
+{
+	mouse_in_map = true;
+	updateDirtyRect();
+}
+
+
 void ComposeCourseTool::dragFinish()
 {
-	// A click during which the mouse slipped is a click.
-	clickRelease();
+	if (dragged_code.isEmpty())
+	{
+		// A click during which the mouse slipped is a click.
+		clickRelease();
+		return;
+	}
+	dragged_code.clear();
+	say(course_composer.moveObject(click_pos_map, cur_pos_map, reach()));
+}
+
+
+void ComposeCourseTool::dragCanceled()
+{
+	dragged_code.clear();
+	updateDirtyRect();
 }
 
 
@@ -194,6 +225,22 @@ bool ComposeCourseTool::keyPress(QKeyEvent* event)
 
 void ComposeCourseTool::drawImpl(QPainter* painter, MapWidget* widget)
 {
+	MapCoordF dragged_from;
+	if (!dragged_code.isEmpty() && course_composer.placeOf(dragged_code, dragged_from))
+	{
+		// Where the object will stand, and the way there.
+		auto const from = widget->mapToViewport(dragged_from);
+		auto const to = widget->mapToViewport(MapCoordF(dragged_from + (cur_pos_map - click_pos_map)));
+		auto const radius = widget->getMapView()->lengthToPixel(3000.0);
+		painter->save();
+		painter->setRenderHint(QPainter::Antialiasing);
+		painter->setPen(QPen(QColor(190, 0, 190), scaleFactor(), Qt::DashLine));
+		painter->setBrush(Qt::NoBrush);
+		painter->drawLine(from, to);
+		painter->drawEllipse(to, radius, radius);
+		painter->restore();
+		return;
+	}
 	if (!mouse_in_map)
 		return;
 	auto const ends = course_composer.rubberEnds();
@@ -211,6 +258,15 @@ void ComposeCourseTool::drawImpl(QPainter* painter, MapWidget* widget)
 
 int ComposeCourseTool::updateDirtyRectImpl(QRectF& rect)
 {
+	MapCoordF dragged_from;
+	if (!dragged_code.isEmpty() && course_composer.placeOf(dragged_code, dragged_from))
+	{
+		rectIncludeSafe(rect, dragged_from);
+		rectIncludeSafe(rect, MapCoordF(dragged_from + (cur_pos_map - click_pos_map)));
+		// The circle of the preview has 3 mm.
+		rect.adjust(-3.5, -3.5, 3.5, 3.5);
+		return 3;
+	}
 	if (!mouse_in_map)
 		return -1;
 	auto const ends = course_composer.rubberEnds();

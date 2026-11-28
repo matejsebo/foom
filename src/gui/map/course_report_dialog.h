@@ -70,6 +70,8 @@ private:
 	QString report_html;
 	QCheckBox* check_box;
 	QCheckBox* statistics_box;
+	QCheckBox* hide_single_box;
+	QCheckBox* header_box;
 	QTextBrowser* view;
 };
 

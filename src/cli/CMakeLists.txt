@@ -22,6 +22,7 @@
 
 set(foom_cli_SRCS
   background_steps.cpp  # foom
+  course_steps.cpp  # foom
   generator_steps.cpp
   job.cpp
   main.cpp

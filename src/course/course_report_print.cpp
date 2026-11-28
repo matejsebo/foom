@@ -25,14 +25,24 @@
 
 #include <QtGlobal>
 #include <QCoreApplication>
+#include <QAbstractTextDocumentLayout>
 #include <QFileInfo>
+#include <QFont>
+#include <QImage>
 #include <QLatin1Char>
 #include <QLatin1String>
 #include <QMarginsF>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QPagedPaintDevice>
+#include <QPaintDevice>
+#include <QPainter>
+#include <QPalette>
 #include <QPdfWriter>
+#include <QPen>
+#include <QPointF>
+#include <QRectF>
+#include <QSizeF>
 #include <QTextDocument>
 
 #include "check/issue.h"
@@ -143,7 +153,7 @@ QString checkHtml(const std::vector<Issue>& issues)
 	return html;
 }
 
-QString statisticsHtml(const CourseStatistics& statistics)
+QString statisticsHtml(const CourseStatistics& statistics, bool hide_single_legs)
 {
 	QString html = heading(2, tr("Statistics"));
 	
@@ -169,12 +179,20 @@ QString statisticsHtml(const CourseStatistics& statistics)
 	
 	html += heading(3, tr("Legs"));
 	rows.clear();
+	auto single_legs = 0;
 	for (auto const& leg : statistics.legs)
 	{
+		if (hide_single_legs && leg.courses.size() < 2)
+		{
+			++single_legs;
+			continue;
+		}
 		rows.push_back({ leg.from, leg.to, leg.length_m < 0.0 ? QStringLiteral("-") : metres(leg.length_m),
 		                 QString::number(leg.courses.size()), QString::number(leg.runners), leg.courses.join(QLatin1String(", ")) });
 	}
 	html += rows.empty() ? none() : table({ tr("From"), tr("To"), tr("Length"), tr("Courses"), tr("Runners"), tr("In the courses") }, rows);
+	if (hide_single_legs)
+		html += QLatin1String("<p>") + escaped(tr("Legs of one course only, which are left out: %1.").arg(single_legs)) + QLatin1String("</p>\n");
 	
 	html += heading(3, tr("Controls and courses"));
 	rows.clear();
@@ -206,7 +224,7 @@ QString statisticsHtml(const CourseStatistics& statistics)
 	
 	if (!statistics.not_verified.isEmpty())
 	{
-		html += heading(3, tr("Courses with variations, which are not looked at for legs and directions"));
+		html += heading(3, tr("Courses with variations, whose legs are not looked at for their directions"));
 		html += QLatin1String("<p>") + escaped(statistics.not_verified.join(QLatin1String(", "))) + QLatin1String("</p>\n");
 	}
 	return html;
@@ -257,32 +275,147 @@ QString courseReportHtml(const Map& map, const CourseData& data, const CourseRep
 	if (options.check)
 		html += checkHtml(checkCourses(map, data));
 	if (options.statistics)
-		html += statisticsHtml(courseStatistics(map, data));
+		html += statisticsHtml(courseStatistics(map, data), options.hide_single_legs);
 	return html + QLatin1String("</body>\n</html>\n");
 }
 
 
-void paintCourseReport(const QString& html, QPagedPaintDevice* device)
+namespace {
+
+/// The margins of an A4 page of the report, in mm.
+const double report_margin_mm = 15.0;
+/// The heights which the head line and the foot line take of a page, in mm.
+const double head_height_mm = 9.0;
+const double foot_height_mm = 8.0;
+
+/// A report which is laid out on pages of a size, in the units of a device.
+class ReportPages
 {
+public:
+	ReportPages(const QString& html, const CourseReportOptions& options, QPaintDevice* device, const QSizeF& page)
+	: options(options)
+	, device(device)
+	, page(page)
+	, unit(device->logicalDpiY() / 25.4)
+	, head(options.page_header ? head_height_mm * unit : 0.0)
+	, foot(options.page_header ? foot_height_mm * unit : 0.0)
+	{
+		document.setHtml(html);
+		document.documentLayout()->setPaintDevice(device);
+		document.setDocumentMargin(0.0);
+		document.setPageSize(QSizeF(page.width(), page.height() - head - foot));
+	}
+	
+	int count() const { return document.pageCount(); }
+	
+	void paint(QPainter& painter, int index) const
+	{
+		auto const body = document.pageSize();
+		if (options.page_header)
+		{
+			painter.save();
+			QFont font(document.defaultFont(), device);
+			font.setPointSizeF(8.0);
+			painter.setFont(font);
+			painter.setPen(QPen(Qt::black, 0.2 * unit));
+			auto const title = options.title.isEmpty() ? tr("Courses") : options.title;
+			QRectF const head_line(0.0, 0.0, page.width(), head - 3.0 * unit);
+			painter.drawText(head_line, Qt::AlignLeft | Qt::AlignBottom | Qt::TextSingleLine, title);
+			if (options.date.isValid())
+				painter.drawText(head_line, Qt::AlignRight | Qt::AlignBottom | Qt::TextSingleLine, options.date.toString(Qt::ISODate));
+			auto const rule = head - 2.0 * unit;
+			painter.drawLine(QPointF(0.0, rule), QPointF(page.width(), rule));
+			QRectF const foot_line(0.0, page.height() - foot + 3.0 * unit, page.width(), foot - 3.0 * unit);
+			painter.drawText(foot_line, Qt::AlignHCenter | Qt::AlignBottom | Qt::TextSingleLine, courseReportPageNumber(index + 1, count()));
+			painter.restore();
+		}
+		
+		painter.save();
+		painter.translate(0.0, head - index * body.height());
+		QRectF const view(0.0, index * body.height(), body.width(), body.height());
+		painter.setClipRect(view);
+		QAbstractTextDocumentLayout::PaintContext context;
+		context.clip = view;
+		context.palette.setColor(QPalette::Text, Qt::black);
+		document.documentLayout()->draw(&painter, context);
+		painter.restore();
+	}
+	
+private:
+	const CourseReportOptions& options;
+	QPaintDevice* device;
+	QSizeF page;
+	/// A mm in the units of the device.
+	double unit;
+	double head;
+	double foot;
 	QTextDocument document;
-	document.setHtml(html);
-	// Without a page size of its own the document is laid out on the pages of the device.
-	document.print(device);
+};
+
+}  // namespace
+
+
+int paintCourseReport(const QString& html, QPagedPaintDevice* device, const CourseReportOptions& options)
+{
+	QPainter painter;
+	if (!painter.begin(device))
+		return 0;
+	const ReportPages pages(html, options, device, QSizeF(device->width(), device->height()));
+	for (int index = 0; index < pages.count(); ++index)
+	{
+		if (index > 0)
+			device->newPage();
+		pages.paint(painter, index);
+	}
+	painter.end();
+	return pages.count();
 }
 
 
-bool writeCourseReportPdf(const QString& html, const QString& path)
+bool writeCourseReportPdf(const QString& html, const QString& path, const CourseReportOptions& options)
 {
 	{
 		QPdfWriter writer(path);
-		if (!writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(15.0, 15.0, 15.0, 15.0), QPageLayout::Millimeter)))
+		if (!writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(report_margin_mm, report_margin_mm, report_margin_mm, report_margin_mm), QPageLayout::Millimeter)))
 			return false;
 		writer.setResolution(300);
 		writer.setCreator(QCoreApplication::applicationName());
-		paintCourseReport(html, &writer);
+		paintCourseReport(html, &writer, options);
 	}
 	// QPdfWriter says nothing about a file which it could not open; there is then none.
 	return QFileInfo(path).size() > 0;
+}
+
+
+QString courseReportPageNumber(int page, int count)
+{
+	return tr("Page %1 of %2").arg(page).arg(count);
+}
+
+
+QImage courseReportPageImage(const QString& html, const CourseReportOptions& options, int page, double dpi, int* page_count)
+{
+	if (page_count)
+		*page_count = 0;
+	if (dpi <= 0.0)
+		return {};
+	auto const pixels = [dpi](double mm) { return qRound(mm / 25.4 * dpi); };
+	auto const margin = pixels(report_margin_mm);
+	QImage image(pixels(210.0), pixels(297.0), QImage::Format_ARGB32_Premultiplied);
+	if (image.isNull())
+		return {};
+	image.setDotsPerMeterX(qRound(dpi / 0.0254));
+	image.setDotsPerMeterY(qRound(dpi / 0.0254));
+	image.fill(Qt::white);
+	const ReportPages pages(html, options, &image, QSizeF(image.width() - 2 * margin, image.height() - 2 * margin));
+	if (page_count)
+		*page_count = pages.count();
+	if (page < 0 || page >= pages.count())
+		return {};
+	QPainter painter(&image);
+	painter.translate(margin, margin);
+	pages.paint(painter, page);
+	return image;
 }
 
 

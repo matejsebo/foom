@@ -35,11 +35,12 @@ class MapView;
 
 /**
  * The interchange of courses with other programs: the CourseData of the
- * IOF Data Standard 3.0 out and in, GPX and KML out and in, and KMZ with
- * a picture of the map.
+ * IOF Data Standard 3.0 and 2.0.3 out and in, GPX and KML out and in,
+ * and KMZ with a picture of the map.
  *
  * See the design notes, "Interchange: IOF XML, GPX and KML",
- * and "Interchange: GPX and KML in, and a KMZ with the map".
+ * "Interchange: GPX and KML in, and a KMZ with the map" and
+ * "Interchange: IOF XML 2.0.3 in".
  */
 
 /** What a writer did. */
@@ -64,6 +65,14 @@ struct CourseExportReport
  */
 CourseExportReport writeIofCourseData(const Map& map, QIODevice& device);
 
+/**
+ * Writes the course objects, the courses and their classes as CourseData of
+ * the IOF Data Standard 2.0.3: a course without variations with one
+ * variation, a relay with a variation for every variant.
+ *
+ * See the design notes, "Interchange: IOF XML 2.0.3 out".
+ */
+CourseExportReport writeIofCourseData2(const Map& map, QIODevice& device);
 /**
  * Writes start, controls and finish as waypoints and the courses without
  * variations as tracks, in GPX 1.1. With the name of a course, that
@@ -124,12 +133,26 @@ struct CourseFilesReport
 CourseFilesReport writeCourseFiles(Map& map, const QString& path, CourseFileKind kind, bool per_course, const CourseKmzOptions& kmz = {});
 
 
+/** Writes the courses into a file of the IOF Data Standard 2.0.3. A file which cannot be written whole is not left behind. */
+CourseFilesReport writeIofCourseFile2(const Map& map, const QString& path);
+
+
 /** What is taken from a file of the IOF. */
 struct IofImportOptions
 {
+	/** Which way y runs in the places on the map of a file. */
+	enum YAxis
+	{
+		/** As the file says by the corners of its map; a file which does not say: downwards in the standard 3.0, upwards in 2.0.3. */
+		FromFile,
+		Up,
+		Down
+	};
+	
 	bool objects = true;
 	bool courses = true;
 	bool classes = true;
+	YAxis y_axis = FromFile;
 };
 
 /** What importIofCourseData() did. */
@@ -138,11 +161,15 @@ struct IofImportReport
 	bool ok = false;
 	/** Why the file was refused. */
 	QString error;
+	/** The version of the standard which the file has: "3.0" or "2.0.3". */
+	QString version;
 	/** The course objects which were made, and those which the map had. */
 	int objects_added = 0;
 	int objects_found = 0;
 	int courses_added = 0;
 	int classes_added = 0;
+	/** IOF XML 2.0.3: the courses of the file which state no variation with controls; they were not imported. */
+	QStringList courses_empty;
 	/** The controls which were not made: without a usable place, without a symbol for their kind, or of a type which is no course object. */
 	QStringList objects_not_made;
 	/** The courses of the file whose names the map has; they were not touched. */
@@ -159,8 +186,8 @@ struct IofImportReport
 
 /**
  * Takes course objects, courses and classes from CourseData of the IOF
- * Data Standard 3.0, as one undo step. A file which is not such a file
- * is refused, and nothing is changed.
+ * Data Standard 3.0 or 2.0.3, as one undo step. A file which is not such
+ * a file is refused, and nothing is changed.
  */
 IofImportReport importIofCourseData(Map& map, QIODevice& device, const IofImportOptions& options = {});
 

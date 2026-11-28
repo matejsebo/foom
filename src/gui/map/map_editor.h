@@ -731,10 +731,15 @@ public slots:
 	void courseStatisticsClicked();
 	/** foom: Shows the consistency check and the statistics as a report to print or save. */
 	void courseReportClicked();
+	/** foom: Compares the courses of this map with those of another file. */
+	void courseCompareClicked();
+	/** foom: Prints the control descriptions alone, or saves them as a PDF file. */
+	void courseDescriptionsClicked();
 	/** foom: Runs the consistency check of the courses and shows the issues; returns their number. */
 	int runCourseCheck();
 	/** foom: Write the courses as IOF XML 3.0, GPX or KML, after asking for the file. */
 	void exportCoursesIofClicked();
+	void exportCoursesIof2Clicked();
 	void exportCoursesGpxClicked();
 	void exportCoursesKmlClicked();
 	/** foom: Writes the courses as KMZ with a picture of the map, after asking for the file. */
@@ -1567,7 +1572,10 @@ private:
 	QAction* course_statistics_act = {};  // foom
 	QAction* course_check_act = {};  // foom
 	QAction* course_report_act = {};  // foom
+	QAction* course_descriptions_act = {};  // foom
+	QAction* course_compare_act = {};  // foom
 	QAction* course_export_iof_act = {};  // foom
+	QAction* course_export_iof2_act = {};  // foom
 	QAction* course_export_gpx_act = {};  // foom
 	QAction* course_export_kml_act = {};  // foom
 	QAction* course_export_kmz_act = {};  // foom

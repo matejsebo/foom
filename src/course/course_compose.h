@@ -53,6 +53,7 @@ public:
 		Added,            ///< an object was put at the end of the course
 		Inserted,         ///< an object was put in at the place of the insert mode
 		Removed,          ///< an item was taken out of the course
+		Moved,            ///< an object was moved; the course is as it was
 		InsertModeBegun,  ///< the click was on a leg; nothing was changed
 		Refused
 	};
@@ -120,6 +121,21 @@ public:
 	Result doubleClick(const MapCoordF& pos, double reach);
 	/** A click with Ctrl: takes the last item of the object at the place out of the course. */
 	Result removeAt(const MapCoordF& pos, double reach);
+	
+	/**
+	 * The code of the start, the control or the finish at a place which a
+	 * drag would move; empty when there is none: on free ground, on a leg
+	 * and on a marked route.
+	 */
+	QString movableAt(const MapCoordF& pos, double reach) const;
+	/** Where the object of a course object stands; false for one which is no point. */
+	bool placeOf(const QString& code, MapCoordF& place) const;
+	/**
+	 * A drag: the start, the control or the finish at the place where the
+	 * drag began is moved by the way of the drag, as one undo step. It is
+	 * moved in every course which has it; no course is changed.
+	 */
+	Result moveObject(const MapCoordF& from, const MapCoordF& to, double reach);
 	
 	/** False as soon as the items of the course are not those which the composer left. */
 	bool inInsertMode() const;

@@ -18,6 +18,7 @@
  */
 
 
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <utility>
@@ -254,6 +255,7 @@ private slots:
 	void dialogTest();
 	void editorTest();
 	void markerTest();
+	void moveTest();
 };
 
 
@@ -938,8 +940,86 @@ void CourseComposeTest::editorTest()
 	QCOMPARE(items(), QStringLiteral("S1 31 F1"));
 	QCOMPARE(map->getNumObjects(), 4);
 	
+	// Moving a control with the compose tool, Accept (12): a drag from the control 31 moves it and makes nothing.
+	{
+		auto const from = viewport(-10.0, 0.0);
+		auto const to = viewport(-10.0, -20.0);
+		auto const objects = map->getNumObjects();
+		QTest::mousePress(widget, Qt::LeftButton, {}, from);
+		for (auto const& point : { (from + to) / 2, to })
+		{
+			QMouseEvent move(QEvent::MouseMove, point, widget->mapToGlobal(point), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(widget, &move);
+		}
+		QTest::mouseRelease(widget, Qt::LeftButton, {}, to);
+		QCOMPARE(items(), QStringLiteral("S1 31 F1"));
+		QCOMPARE(map->getNumObjects(), objects);
+		auto const moved = mapObjectOf(*map, QStringLiteral("31"))->asPoint()->getCoordF();
+		QVERIFY2(std::abs(moved.x() + 10.0) < 0.5 && std::abs(moved.y() + 20.0) < 0.5, qPrintable(QStringLiteral("%1 %2").arg(moved.x()).arg(moved.y())));
+	}
+	
 	editor->setTool(nullptr);
 	window->deleteLater();
+}
+
+
+/// Moving a control with the compose tool, Accept (12)
+void CourseComposeTest::moveTest()
+{
+	Map map;
+	QVERIFY(fillComposeMap(map));
+	CourseComposer composer(map);
+	composeA(composer);
+	auto data = map.courseData();
+	QVERIFY(addCourse(data, QStringLiteral("B")));
+	QVERIFY(insertCourseItem(data, QStringLiteral("B"), 0, QStringLiteral("31")));
+	changeCourseData(map, data);
+	auto const place = [&map](const char* code) {
+		auto const* object = mapObjectOf(map, QString::fromLatin1(code));
+		return object ? object->asPoint()->getCoordF() : MapCoordF(-999.0, -999.0);
+	};
+	auto const before = map.courseData();
+	auto const steps = map.undoManager().undoStepCount();
+	
+	// What a drag would move.
+	QCOMPARE(composer.movableAt(MapCoordF(31.0, 10.5), reach), QStringLiteral("31"));
+	QCOMPARE(composer.movableAt(MapCoordF(10.0, 10.0), reach), QStringLiteral("S1"));
+	QVERIFY(composer.movableAt(MapCoordF(20.0, 30.0), reach).isEmpty());
+	// On a leg, away from the circles.
+	QVERIFY(composer.movableAt(MapCoordF(40.0, 10.0), reach).isEmpty());
+	MapCoordF where;
+	QVERIFY(composer.placeOf(QStringLiteral("31"), where));
+	QCOMPARE(where, MapCoordF(30.0, 10.0));
+	QVERIFY(!composer.placeOf(QStringLiteral("99"), where));
+	
+	// The control is moved by the way of the drag, wherever in its circle the drag began.
+	auto result = composer.moveObject(MapCoordF(31.0, 10.5), MapCoordF(36.0, 22.5), reach);
+	QCOMPARE(result.outcome, CourseComposer::Moved);
+	QCOMPARE(result.code, QStringLiteral("31"));
+	QCOMPARE(place("31"), MapCoordF(35.0, 22.0));
+	QCOMPARE(place("32"), MapCoordF(50.0, 10.0));
+	QVERIFY(map.courseData() == before);
+	QCOMPARE(map.getNumObjects(), 4);
+	QCOMPARE(map.undoManager().undoStepCount(), steps + 1);
+	map.undoManager().undo();
+	QCOMPARE(place("31"), MapCoordF(30.0, 10.0));
+	map.undoManager().redo();
+	QCOMPARE(place("31"), MapCoordF(35.0, 22.0));
+	
+	// The start and the finish are moved as a control is.
+	QCOMPARE(composer.moveObject(MapCoordF(10.0, 10.0), MapCoordF(8.0, 4.0), reach).code, QStringLiteral("S1"));
+	QCOMPARE(place("S1"), MapCoordF(8.0, 4.0));
+	QCOMPARE(composer.moveObject(MapCoordF(70.0, 10.0), MapCoordF(72.0, 12.0), reach).code, QStringLiteral("F1"));
+	QCOMPARE(place("F1"), MapCoordF(72.0, 12.0));
+	
+	// A drag from free ground, from a leg, and one which ends where it began move nothing.
+	auto const moved_steps = map.undoManager().undoStepCount();
+	QCOMPARE(composer.moveObject(MapCoordF(20.0, 40.0), MapCoordF(25.0, 45.0), reach).outcome, CourseComposer::Nothing);
+	QCOMPARE(composer.moveObject(MapCoordF(60.0, 11.0), MapCoordF(60.0, 30.0), reach).outcome, CourseComposer::Nothing);
+	QCOMPARE(composer.moveObject(MapCoordF(50.0, 10.0), MapCoordF(50.0, 10.0), reach).outcome, CourseComposer::Nothing);
+	QCOMPARE(map.undoManager().undoStepCount(), moved_steps);
+	QCOMPARE(place("32"), MapCoordF(50.0, 10.0));
+	QVERIFY(map.courseData() == before);
 }
 
 

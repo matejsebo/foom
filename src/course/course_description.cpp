@@ -1115,26 +1115,14 @@ CourseDescriptionDrawing& CourseDescriptionDrawing::operator=(CourseDescriptionD
 CourseDescriptionDrawing::~CourseDescriptionDrawing() = default;
 
 
-CourseDescriptionDrawing drawCourseDescriptions(const Map& map, const CourseData& data, const QString& course, int part)
+namespace {
+
+/// Adds the description of a course to a drawing: its block with the upper left corner at a place.
+void addDescriptionAt(CourseDescriptionDrawing& drawing, ScaledSymbols& symbols, const CourseDescription& description,
+                      const CourseData& data, int part, const QPointF& origin, bool in_text)
 {
-	CourseDescriptionDrawing drawing;
-	auto const description = describeCourse(map, data, course);
-	if (!description.known || part >= description.parts)
-		return drawing;
-	drawing.drawn = true;
-	
 	auto const box = data.options.boxSize();
-	ScaledSymbols symbols(map, box / design_box, drawing.symbols);
-	for (auto const& course_object : data.objects)
 	{
-		if (course_object.kind != CourseObject::Description || course_object.object.isNull())
-			continue;
-		auto const* place = map.findObject(course_object.object);
-		if (!place || place->getRawCoordinateVector().empty())
-			continue;
-		
-		auto const origin = QPointF(MapCoordF(place->getRawCoordinateVector().front()));
-		auto const in_text = courseObjectField(course_object, QLatin1Char('o')) == QLatin1String("t");
 		auto layout = in_text ? layoutCourseDescriptionText(description, data.options, part)
 		                      : layoutCourseDescription(description, data.options, part);
 		moveLayout(layout, origin);
@@ -1224,6 +1212,46 @@ CourseDescriptionDrawing drawCourseDescriptions(const Map& map, const CourseData
 		drawing.layouts.push_back(std::move(layout));
 		drawing.plain.push_back(plain);
 	}
+}
+
+}  // namespace
+
+
+CourseDescriptionDrawing drawCourseDescriptions(const Map& map, const CourseData& data, const QString& course, int part)
+{
+	CourseDescriptionDrawing drawing;
+	auto const description = describeCourse(map, data, course);
+	if (!description.known || part >= description.parts)
+		return drawing;
+	drawing.drawn = true;
+	
+	ScaledSymbols symbols(map, data.options.boxSize() / design_box, drawing.symbols);
+	for (auto const& course_object : data.objects)
+	{
+		if (course_object.kind != CourseObject::Description || course_object.object.isNull())
+			continue;
+		auto const* place = map.findObject(course_object.object);
+		if (!place || place->getRawCoordinateVector().empty())
+			continue;
+		
+		auto const origin = QPointF(MapCoordF(place->getRawCoordinateVector().front()));
+		auto const in_text = courseObjectField(course_object, QLatin1Char('o')) == QLatin1String("t");
+		addDescriptionAt(drawing, symbols, description, data, part, origin, in_text);
+	}
+	return drawing;
+}
+
+
+CourseDescriptionDrawing drawCourseDescriptionAt(const Map& map, const CourseData& data, const QString& course, int part, const QPointF& origin, bool in_text)
+{
+	CourseDescriptionDrawing drawing;
+	auto const description = describeCourse(map, data, course);
+	if (!description.known || part >= description.parts)
+		return drawing;
+	drawing.drawn = true;
+	
+	ScaledSymbols symbols(map, data.options.boxSize() / design_box, drawing.symbols);
+	addDescriptionAt(drawing, symbols, description, data, part, origin, in_text);
 	return drawing;
 }
 

@@ -53,6 +53,7 @@
 #include "core/extent_printing.h"
 #include "core/extents.h"
 #include "core/map.h"
+#include "core/map_color.h"
 #include "core/map_coord.h"
 #include "core/map_view.h"
 #include "core/map_printer.h"
@@ -482,6 +483,8 @@ QString courseMapOptionsError(const CourseMapExportOptions& options)
 		return tr("Course only, the control descriptions, the intensity and the line width are for PDF files and printing.");
 	if (options.content == CourseMapContent::Descriptions && options.placing == CourseMapPlacing::Original)
 		return tr("The control descriptions cannot be placed over each other.");
+	if (options.black && options.content != CourseMapContent::CourseOnly)
+		return tr("Black is for the course alone, on a map which was printed before.");
 	return {};
 }
 
@@ -593,6 +596,41 @@ public:
 
 private:
 	std::vector<Symbol*> hidden;
+};
+
+
+/**
+ * Makes, as long as it lives, every colour of the map black which is not
+ * white: a course which is printed alone in black. The map is not told and
+ * not marked as changed.
+ */
+class BlackColours
+{
+public:
+	BlackColours(Map& map, bool active)
+	{
+		if (!active)
+			return;
+		for (int i = 0; i < map.getNumColors(); ++i)
+		{
+			auto* colour = map.getMapColor(i);
+			if (colour->getRgb().isWhite())
+				continue;
+			saved.emplace_back(colour, *colour);
+			colour->setCmyk(MapColorCmyk(0.0f, 0.0f, 0.0f, 1.0f));
+			colour->setRgb(MapColorRgb(0.0f, 0.0f, 0.0f));
+		}
+	}
+	~BlackColours()
+	{
+		for (auto& entry : saved)
+			*entry.first = entry.second;
+	}
+	BlackColours(const BlackColours&) = delete;
+	BlackColours& operator=(const BlackColours&) = delete;
+
+private:
+	std::vector<std::pair<MapColor*, MapColor>> saved;
 };
 
 
@@ -876,6 +914,7 @@ bool printSheets(Map& map, const CourseMapExportOptions& options, const QPrinter
 			}
 		}
 		const AllSymbolsHider all_hidden(map, content != CourseMapContent::Map, kept);
+		const BlackColours black_colours(map, options.black && content == CourseMapContent::CourseOnly);
 		if (!output(sheet_name, printer))
 			return false;
 	}

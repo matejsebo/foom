@@ -35,6 +35,7 @@
 #include <QPushButton>
 #include <QTextBrowser>
 #include <QVBoxLayout>
+#include <QWidget>
 
 #include "core/map.h"
 
@@ -53,9 +54,16 @@ CourseReportDialog::CourseReportDialog(Map* map, const QString& title, QWidget* 
 	statistics_box = new QCheckBox(tr("Statistics"));
 	statistics_box->setObjectName(QStringLiteral("course-report-statistics"));
 	statistics_box->setChecked(true);
+	hide_single_box = new QCheckBox(tr("Hide legs used in one course only"));
+	hide_single_box->setObjectName(QStringLiteral("course-report-hide-single"));
+	header_box = new QCheckBox(tr("Head line and page numbers"));
+	header_box->setObjectName(QStringLiteral("course-report-header"));
+	header_box->setChecked(true);
 	auto* options_layout = new QHBoxLayout();
 	options_layout->addWidget(check_box);
 	options_layout->addWidget(statistics_box);
+	options_layout->addWidget(hide_single_box);
+	options_layout->addWidget(header_box);
 	options_layout->addStretch(1);
 	
 	view = new QTextBrowser();
@@ -77,6 +85,8 @@ CourseReportDialog::CourseReportDialog(Map* map, const QString& title, QWidget* 
 	
 	connect(check_box, &QAbstractButton::toggled, this, &CourseReportDialog::updateReport);
 	connect(statistics_box, &QAbstractButton::toggled, this, &CourseReportDialog::updateReport);
+	connect(statistics_box, &QAbstractButton::toggled, hide_single_box, &QWidget::setEnabled);
+	connect(hide_single_box, &QAbstractButton::toggled, this, &CourseReportDialog::updateReport);
 	connect(print_button, &QAbstractButton::clicked, this, &CourseReportDialog::printClicked);
 	connect(pdf_button, &QAbstractButton::clicked, this, &CourseReportDialog::savePdfClicked);
 	connect(html_button, &QAbstractButton::clicked, this, &CourseReportDialog::saveHtmlClicked);
@@ -94,6 +104,8 @@ CourseReportOptions CourseReportDialog::options() const
 	result.statistics = statistics_box->isChecked();
 	result.title = title;
 	result.date = QDate::currentDate();
+	result.hide_single_legs = hide_single_box->isChecked();
+	result.page_header = header_box->isChecked();
 	return result;
 }
 
@@ -107,7 +119,7 @@ void CourseReportDialog::updateReport()
 
 bool CourseReportDialog::savePdf(const QString& path) const
 {
-	return writeCourseReportPdf(report_html, path);
+	return writeCourseReportPdf(report_html, path, options());
 }
 
 
@@ -128,7 +140,7 @@ void CourseReportDialog::printClicked()
 	QPrintDialog dialog(&printer, this);
 	if (dialog.exec() != QDialog::Accepted)
 		return;
-	paintCourseReport(report_html, &printer);
+	paintCourseReport(report_html, &printer, options());
 }
 
 

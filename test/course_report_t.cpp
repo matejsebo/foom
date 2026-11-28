@@ -18,6 +18,7 @@
  */
 
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -33,9 +34,15 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QImage>
+#include <QMarginsF>
 #include <QObject>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTableWidget>
@@ -239,6 +246,8 @@ private slots:
 	void startsAndRelaysTest();  // foom
 	void printTest();
 	void printDialogTest();
+	void pagesTest();
+	void relayStatisticsTest();
 };
 
 
@@ -313,16 +322,24 @@ void CourseReportTest::legsTest()
 	fillReportMap(map);
 	auto const statistics = courseStatistics(map, map.courseData());
 	auto const& legs = statistics.legs;
-	QCOMPARE(int(legs.size()), 8);
+	// Eight legs of the courses without variations, and the leg from 31 to 33, which the relay alone has.
+	QCOMPARE(int(legs.size()), 9);
 	
-	QCOMPARE(legs[0].from, QStringLiteral("31"));
-	QCOMPARE(legs[0].to, QStringLiteral("32"));
+	// The legs of the relay R are those of its variants; it has no teams, so they bring no runners.
+	QCOMPARE(legs[0].from, QStringLiteral("S1"));
+	QCOMPARE(legs[0].to, QStringLiteral("31"));
 	QVERIFY(std::abs(legs[0].length_m - 100.0) < 0.05);
-	QCOMPARE(legs[0].courses, names({ "A", "C", "D" }));
+	QCOMPARE(legs[0].courses, names({ "A", "C", "R" }));
 	QCOMPARE(legs[0].runners, 50);
+	QCOMPARE(legs[1].from, QStringLiteral("31"));
+	QCOMPARE(legs[1].to, QStringLiteral("32"));
+	QVERIFY(std::abs(legs[1].length_m - 100.0) < 0.05);
+	QCOMPARE(legs[1].courses, names({ "A", "C", "D" }));
+	QCOMPARE(legs[1].runners, 50);
 	
 	auto shared = 0;
 	auto found_back = false;
+	auto found_relay = false;
 	for (auto const& leg : legs)
 	{
 		if (leg.courses.size() > 1)
@@ -333,10 +350,16 @@ void CourseReportTest::legsTest()
 			QCOMPARE(leg.courses, names({ "B" }));
 			QCOMPARE(leg.runners, 30);
 		}
-		QVERIFY(!leg.courses.contains(QStringLiteral("R")));
+		if (leg.from == QLatin1String("31") && leg.to == QLatin1String("33"))
+		{
+			found_relay = true;
+			QCOMPARE(leg.courses, names({ "R" }));
+			QCOMPARE(leg.runners, 0);
+		}
 	}
-	QCOMPARE(shared, 4);
+	QCOMPARE(shared, 5);
 	QVERIFY(found_back);
+	QVERIFY(found_relay);
 	// The most used first.
 	for (std::size_t i = 1; i < legs.size(); ++i)
 		QVERIFY(legs[i - 1].courses.size() >= legs[i].courses.size());
@@ -554,15 +577,15 @@ void CourseReportTest::dialogTest()
 	QCOMPARE(courses->item(0, 0)->text(), QStringLiteral("A"));
 	QCOMPARE(objects->rowCount(), 7);
 	QCOMPARE(objects->item(1, 0)->text(), QStringLiteral("31"));
-	QCOMPARE(legs->rowCount(), 8);
+	QCOMPARE(legs->rowCount(), 9);
 	QCOMPARE(matrix->rowCount(), 5);
 	QCOMPARE(matrix->columnCount(), 6);
 	QCOMPARE(matrix->item(0, 2)->text(), QStringLiteral("2"));
 	QVERIFY(!hide->isChecked());
 	hide->setChecked(true);
-	QCOMPARE(legs->rowCount(), 4);
+	QCOMPARE(legs->rowCount(), 5);
 	hide->setChecked(false);
-	QCOMPARE(legs->rowCount(), 8);
+	QCOMPARE(legs->rowCount(), 9);
 	
 	auto const event_text = event->toPlainText();
 	QVERIFY(event_text.contains(QStringLiteral("33")));
@@ -783,6 +806,22 @@ void CourseReportTest::printDialogTest()
 	QVERIFY(!dialog.html().contains(QStringLiteral("<h2>Statistics</h2>")));
 	QVERIFY(!view->toPlainText().contains(QStringLiteral("Course objects")));
 	
+	// The printed report: head line, page numbers and the legs of one course, Accept (14)
+	auto* hide_single = dialog.findChild<QCheckBox*>(QStringLiteral("course-report-hide-single"));
+	auto* header = dialog.findChild<QCheckBox*>(QStringLiteral("course-report-header"));
+	QVERIFY(hide_single && header);
+	QVERIFY(!hide_single->isChecked() && header->isChecked());
+	QVERIFY(!hide_single->isEnabled());
+	QVERIFY(dialog.options().page_header && !dialog.options().hide_single_legs);
+	statistics->setChecked(true);
+	QVERIFY(hide_single->isEnabled());
+	QVERIFY(dialog.html().contains(QStringLiteral("<td>32</td><td>31</td>")));
+	hide_single->setChecked(true);
+	QVERIFY(!dialog.html().contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(view->toPlainText().contains(QStringLiteral("Legs of one course only, which are left out: 4.")));
+	header->setChecked(false);
+	QVERIFY(!dialog.options().page_header && dialog.options().hide_single_legs);
+	
 	QTemporaryDir folder;
 	QVERIFY(folder.isValid());
 	auto const html_path = folder.filePath(QStringLiteral("report.html"));
@@ -797,6 +836,152 @@ void CourseReportTest::printDialogTest()
 }
 
 
+/// The printed report: head line, page numbers and the legs of one course, Accept (13)
+void CourseReportTest::pagesTest()
+{
+	Map map;
+	fillReportMap(map);
+	CourseReportOptions options;
+	options.title = QStringLiteral("Spring Cup");
+	options.date = QDate(2026, 11, 21);
+	
+	// The legs which one course alone has can be left out of the table.
+	auto const html = courseReportHtml(map, map.courseData(), options);
+	QVERIFY(html.contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(!html.contains(QStringLiteral("Legs of one course only")));
+	options.hide_single_legs = true;
+	auto const hidden = courseReportHtml(map, map.courseData(), options);
+	QVERIFY(!hidden.contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(hidden.contains(QStringLiteral("<td>31</td><td>32</td><td>100 m</td>")));
+	QVERIFY(hidden.contains(QStringLiteral("Legs of one course only, which are left out: 4.")));
+	options.statistics = false;
+	QVERIFY(!courseReportHtml(map, map.courseData(), options).contains(QStringLiteral("Legs of one course only")));
+	options.statistics = true;
+	options.hide_single_legs = false;
+	
+	QCOMPARE(courseReportPageNumber(2, 6), QStringLiteral("Page 2 of 6"));
+	
+	// A page as an image: A4 at 100 pixels per inch, the rule of the head line 22 mm below its top, between the margins.
+	auto const darkInColumn = [](const QImage& image, int x, int first, int last) {
+		for (int y = first; y <= last; ++y)
+		{
+			if (qGray(image.pixel(x, y)) < 128)
+				return true;
+		}
+		return false;
+	};
+	auto count = 0;
+	auto image = courseReportPageImage(html, options, 0, 100.0, &count);
+	QCOMPARE(image.size(), QSize(827, 1169));
+	QVERIFY(count >= 1);
+	QVERIFY(darkInColumn(image, 700, 82, 92));
+	QVERIFY(darkInColumn(image, 100, 82, 92));
+	QVERIFY(!darkInColumn(image, 30, 82, 92));
+	QVERIFY(!darkInColumn(image, 800, 82, 92));
+	QVERIFY(courseReportPageImage(html, options, count, 100.0).isNull());
+	QVERIFY(courseReportPageImage(html, options, -1, 100.0).isNull());
+	// Without the head line the page has no rule, and the report has no more pages than with it.
+	options.page_header = false;
+	auto plain_count = 0;
+	image = courseReportPageImage(html, options, 0, 100.0, &plain_count);
+	QVERIFY(!image.isNull());
+	QVERIFY(!darkInColumn(image, 700, 82, 92));
+	QVERIFY(plain_count >= 1 && plain_count <= count);
+	
+	// The file has the pages which were painted.
+	QTemporaryDir folder;
+	QVERIFY(folder.isValid());
+	auto const pagesOf = [](const QString& path) {
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? int(file.readAll().count("/MediaBox")) : -1;
+	};
+	for (auto header : { true, false })
+	{
+		options.page_header = header;
+		auto const path = folder.filePath(header ? QStringLiteral("head.pdf") : QStringLiteral("plain.pdf"));
+		auto painted = 0;
+		{
+			QPdfWriter writer(path);
+			QVERIFY(writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(15.0, 15.0, 15.0, 15.0), QPageLayout::Millimeter)));
+			writer.setResolution(300);
+			painted = paintCourseReport(html, &writer, options);
+		}
+		QVERIFY(painted >= 1);
+		QCOMPARE(pagesOf(path), painted);
+	}
+	QVERIFY(writeCourseReportPdf(html, folder.filePath(QStringLiteral("report.pdf")), options));
+	QVERIFY(!writeCourseReportPdf(html, folder.filePath(QStringLiteral("no folder/report.pdf")), options));
+}
+/// The statistics of relays, Accept (16)
+void CourseReportTest::relayStatisticsTest()
+{
+	Map map;
+	fillReportMap(map);
+	auto data = map.courseData();
+	// Six teams run the relay R of two legs; four the relay Broken, whose variation has no end.
+	CourseClass teams;
+	teams.name = QStringLiteral("Teams");
+	teams.course = QStringLiteral("R");
+	teams.runners = 6;
+	data.classes.push_back(teams);
+	auto broken = *data.findCourse(QStringLiteral("R"));
+	broken.name = QStringLiteral("Broken");
+	broken.items.erase(std::remove_if(broken.items.begin(), broken.items.end(), [](const CourseItem& item) { return item.type == CourseItem::TeamForkEnd; }), broken.items.end());
+	for (auto& item : broken.items)
+	{
+		if (item.code == QLatin1String("31"))
+			item.code = QStringLiteral("34");
+		else if (item.code == QLatin1String("32"))
+			item.code = QStringLiteral("35");
+	}
+	data.courses.push_back(broken);
+	teams.name = QStringLiteral("Others");
+	teams.course = QStringLiteral("Broken");
+	teams.runners = 4;
+	data.classes.push_back(teams);
+	
+	auto const statistics = courseStatistics(map, data);
+	auto const object = [&statistics](const char* code) {
+		for (auto const& row : statistics.objects)
+		{
+			if (row.code == QLatin1String(code))
+				return row;
+		}
+		return CourseStatistics::ObjectRow{};
+	};
+	// Every runner of the twelve passes the start, 33 and the finish; every team runs each branch once.
+	// A relay with a fault counts with the runners of its class, as a course does.
+	QCOMPARE(object("S1").runners, 50 + 30 + 12 + 4);
+	QCOMPARE(object("31").runners, 50 + 30 + 6);
+	QCOMPARE(object("32").runners, 50 + 30 + 6);
+	QCOMPARE(object("33").runners, 50 + 12 + 4);
+	QCOMPARE(object("35").runners, 4);
+	QCOMPARE(object("35").courses, names({ "Broken" }));
+	
+	auto const leg = [&statistics](const char* from, const char* to) {
+		for (auto const& row : statistics.legs)
+		{
+			if (row.from == QLatin1String(from) && row.to == QLatin1String(to))
+				return row;
+		}
+		return CourseStatistics::LegRow{};
+	};
+	QCOMPARE(leg("S1", "31").courses, names({ "A", "C", "R" }));
+	QCOMPARE(leg("S1", "31").runners, 50 + 6);
+	QCOMPARE(leg("S1", "32").courses, names({ "B", "R" }));
+	QCOMPARE(leg("S1", "32").runners, 30 + 6);
+	QCOMPARE(leg("31", "33").courses, names({ "R" }));
+	QCOMPARE(leg("31", "33").runners, 6);
+	QVERIFY(std::abs(leg("31", "33").length_m - 141.4) < 0.1);
+	QCOMPARE(leg("33", "F1").courses, names({ "A", "C", "R" }));
+	QCOMPARE(leg("33", "F1").runners, 50 + 12);
+	// The relay with a fault has no legs.
+	QVERIFY(leg("S1", "34").courses.isEmpty());
+	QVERIFY(leg("34", "35").courses.isEmpty());
+	// The legs of relays are not looked at for their directions.
+	QCOMPARE(int(statistics.opposite.size()), 1);
+	QCOMPARE(statistics.not_verified, names({ "R", "Broken" }));
+}
 /*
  * We don't need a real GUI window.
  *

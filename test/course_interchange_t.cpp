@@ -445,6 +445,8 @@ private slots:
 	void importIntoExistingTest();
 	void positionTest();
 	void refusedTest();
+	void iof2ImportTest();
+	void iof2ExportTest();
 	void gpxTest();
 	void kmlTest();
 	void filesTest();
@@ -877,6 +879,353 @@ void CourseInterchangeTest::refusedTest()
 }
 
 
+namespace {
+
+/// A CourseData file of the standard 2.0.3 with the given content.
+QByteArray courseDataFile2(const QByteArray& content)
+{
+	return QByteArray("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+	                  "<!DOCTYPE CourseData SYSTEM \"IOFdata.dtd\">\n"
+	                  "<CourseData>\n<IOFVersion version=\"2.0.3\"/>\n")
+	       + content + "\n</CourseData>\n";
+}
+
+/// The file of the acceptance criteria: a start, three controls, a finish and four courses.
+QByteArray iof2File()
+{
+	return courseDataFile2(
+	    "<Map><Scale>10000</Scale><MapPosition x=\"-50\" y=\"80\" unit=\"mm\"/></Map>\n"
+	    "<StartPoint><StartPointCode>S1</StartPointCode><MapPosition x=\"0\" y=\"0\" unit=\"mm\"/></StartPoint>\n"
+	    "<Control><ControlCode>31</ControlCode><PunchingUnit><UnitCode>131</UnitCode><PunchingUnitType value=\"SI\"/></PunchingUnit>"
+	    "<MapPosition x=\"10\" y=\"0\" unit=\"mm\"/></Control>\n"
+	    "<Control><ControlCode>32</ControlCode><MapPosition x=\"20\" y=\"-4\"/></Control>\n"
+	    "<Control><ControlCode>33</ControlCode><MapPosition x=\"20\" y=\"10\" unit=\"mm\"/></Control>\n"
+	    "<FinishPoint><FinishPointCode>F1</FinishPointCode><MapPosition x=\"30\" y=\"0\" unit=\"mm\"/></FinishPoint>\n"
+	    "<Course><CourseName>A</CourseName><CourseId>1</CourseId><ClassShortName>H21</ClassShortName>\n"
+	    " <CourseVariation numberOfRunners=\"40\"><CourseVariationId>0</CourseVariationId>"
+	    "<CourseLength unit=\"km\">0.9</CourseLength><CourseClimb>50</CourseClimb>\n"
+	    "  <StartPointCode>S1</StartPointCode>\n"
+	    "  <CourseControl><Sequence>2</Sequence><ControlCode>32</ControlCode><LegLength>108</LegLength></CourseControl>\n"
+	    "  <CourseControl><Sequence>1</Sequence><ControlCode>31</ControlCode><LegLength>100</LegLength></CourseControl>\n"
+	    "  <CourseControl markedRoute=\"Y\"><Sequence>3</Sequence><ControlCode>33</ControlCode></CourseControl>\n"
+	    "  <FinishPointCode>F1</FinishPointCode><DistanceToFinish>141</DistanceToFinish>\n"
+	    " </CourseVariation></Course>\n"
+	    "<Course><CourseName>B</CourseName><ClassShortName>D21</ClassShortName><ClassShortName>D20</ClassShortName>\n"
+	    " <CourseVariation><CourseVariationId>0</CourseVariationId><CourseLength>300</CourseLength><StartPointCode>S1</StartPointCode>\n"
+	    "  <CourseControl><Sequence>1</Sequence><ControlCode>32</ControlCode></CourseControl>\n"
+	    "  <CourseControl><Sequence>2</Sequence><ControlCode>77</ControlCode></CourseControl>\n"
+	    "  <FinishPointCode>F1</FinishPointCode></CourseVariation></Course>\n"
+	    "<Course><CourseName>R</CourseName><ClassShortName>Teams</ClassShortName>\n"
+	    " <CourseVariation><CourseVariationId>1</CourseVariationId><Name>1A</Name><CourseLength>200</CourseLength><StartPointCode>S1</StartPointCode>"
+	    "<CourseControl><Sequence>1</Sequence><ControlCode>31</ControlCode></CourseControl><FinishPointCode>F1</FinishPointCode></CourseVariation>\n"
+	    " <CourseVariation><CourseVariationId>2</CourseVariationId><CourseLength>200</CourseLength><StartPointCode>S1</StartPointCode>"
+	    "<CourseControl><Sequence>1</Sequence><ControlCode>32</ControlCode></CourseControl><FinishPointCode>F1</FinishPointCode></CourseVariation>\n"
+	    "</Course>\n"
+	    "<Course><CourseName>Sections</CourseName><CourseSectionList><CourseSection><CourseSectionId>1</CourseSectionId>"
+	    "<CourseBranch><CourseBranchId>1</CourseBranchId></CourseBranch></CourseSection></CourseSectionList></Course>\n");
+}
+
+}  // namespace
+
+
+/// IOF XML 2.0.3 in, Accept (1) to (5)
+void CourseInterchangeTest::iof2ImportTest()
+{
+	{
+		// (1) The file of the criteria into a map with the symbols and nothing else.
+		Map map;
+		fillSymbols(map);
+		auto const steps = map.undoManager().undoStepCount();
+		auto const report = importBytes(map, iof2File());
+		QVERIFY2(report.ok, qPrintable(report.error));
+		QCOMPARE(report.version, QStringLiteral("2.0.3"));
+		QCOMPARE(report.objects_added, 5);
+		QCOMPARE(report.objects_found, 0);
+		auto const& data = map.courseData();
+		QCOMPARE(objectsOf(data), QStringLiteral("S1 31 32 33 F1"));
+		QCOMPARE(data.findObject(QStringLiteral("S1"))->kind, CourseObject::Start);
+		QCOMPARE(data.findObject(QStringLiteral("32"))->kind, CourseObject::Control);
+		QCOMPARE(data.findObject(QStringLiteral("F1"))->kind, CourseObject::Finish);
+		QCOMPARE(data.findObject(QStringLiteral("31"))->punch_ids, QStringList{ QStringLiteral("131") });
+		// y runs upwards in the file.
+		QVERIFY(near(placeOf(map, QStringLiteral("S1")), 0.0, 0.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("31")), 10.0, 0.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("32")), 20.0, 4.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("33")), 20.0, -10.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("F1")), 30.0, 0.0));
+		// The controls of a course in the order of their sequence, between its start and its finish.
+		QCOMPARE(report.courses_added, 4);
+		QCOMPARE(itemsOf(data, QStringLiteral("A")), QStringLiteral("S1 31 32 33 F1"));
+		QCOMPARE(data.findCourse(QStringLiteral("A"))->climb_m, 50);
+		// 900 m in the file, 489 m measured.
+		QVERIFY2(std::abs(data.findCourse(QStringLiteral("A"))->extra_km - 0.41) < 0.0101, qPrintable(QString::number(data.findCourse(QStringLiteral("A"))->extra_km)));
+		QCOMPARE(report.taped_routes, 1);
+		QCOMPARE(itemsOf(data, QStringLiteral("B")), QStringLiteral("S1 32 F1"));
+		QCOMPARE(report.codes_missing, QStringList{ QStringLiteral("77") });
+		// Several variations are courses of their own.
+		QCOMPARE(itemsOf(data, QStringLiteral("R_1A")), QStringLiteral("S1 31 F1"));
+		QCOMPARE(itemsOf(data, QStringLiteral("R_2")), QStringLiteral("S1 32 F1"));
+		QVERIFY(!data.findCourse(QStringLiteral("R")));
+		QCOMPARE(report.relay_variants, 0);
+		QCOMPARE(report.courses_empty, QStringList{ QStringLiteral("Sections") });
+		// The classes of the courses with one variation.
+		QCOMPARE(report.classes_added, 3);
+		QCOMPARE(report.classes_skipped, QStringList{ QStringLiteral("Teams") });
+		QCOMPARE(data.classes[0].name, QStringLiteral("H21"));
+		QCOMPARE(data.classes[0].course, QStringLiteral("A"));
+		QCOMPARE(data.classes[0].runners, 40);
+		QCOMPARE(data.classes[1].name, QStringLiteral("D21"));
+		QCOMPARE(data.classes[1].course, QStringLiteral("B"));
+		QCOMPARE(data.classes[1].runners, -1);
+		QCOMPARE(data.classes[2].name, QStringLiteral("D20"));
+		// One undo step.
+		QCOMPARE(map.undoManager().undoStepCount(), steps + 1);
+		map.undoManager().undo();
+		QCOMPARE(map.getNumObjects(), 0);
+		QVERIFY(map.courseData().isEmpty());
+	}
+	{
+		// (2) y downwards when it is asked for, and a file of another scale.
+		Map map;
+		fillSymbols(map);
+		IofImportOptions options;
+		options.y_axis = IofImportOptions::Down;
+		QVERIFY(importBytes(map, iof2File(), options).ok);
+		QVERIFY(near(placeOf(map, QStringLiteral("32")), 20.0, -4.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("33")), 20.0, 10.0));
+		Map half;
+		fillSymbols(half);
+		QVERIFY(importBytes(half, courseDataFile2("<Map><Scale>5000</Scale><MapPosition x=\"0\" y=\"0\"/></Map>"
+		                                          "<Control><ControlCode>41</ControlCode><MapPosition x=\"20\" y=\"-6\"/></Control>")).ok);
+		QVERIFY(near(placeOf(half, QStringLiteral("41")), 10.0, 3.0));
+		// A file of the standard 3.0 without the corners of its map still has y downwards, and upwards when asked.
+		Map third;
+		fillSymbols(third);
+		QVERIFY(importBytes(third, courseDataFile("<Control><Id>41</Id><MapPosition x=\"5\" y=\"10\" unit=\"mm\"/></Control>")).ok);
+		QVERIFY(near(placeOf(third, QStringLiteral("41")), 5.0, 10.0));
+		Map fourth;
+		fillSymbols(fourth);
+		options.y_axis = IofImportOptions::Up;
+		auto const report = importBytes(fourth, courseDataFile("<Control><Id>41</Id><MapPosition x=\"5\" y=\"10\" unit=\"mm\"/></Control>"), options);
+		QCOMPARE(report.version, QStringLiteral("3.0"));
+		QVERIFY(near(placeOf(fourth, QStringLiteral("41")), 5.0, -10.0));
+	}
+	{
+		// (3) In a georeferenced map the place in the terrain goes before the place on the map.
+		Map map;
+		fillSymbols(map);
+		map.setGeoreferencing(utm32Georeferencing());
+		auto const projected = map.getGeoreferencing().toProjectedCoords(MapCoordF(12.0, 7.0));
+		auto const geographic = map.getGeoreferencing().toGeographicCoords(MapCoordF(-8.0, 3.0));
+		auto const content = QStringLiteral("<Control><ControlCode>41</ControlCode><ControlPosition x=\"%1\" y=\"%2\"/><MapPosition x=\"99\" y=\"99\"/></Control>"
+		                                    "<Control><ControlCode>42</ControlCode><ControlPosition x=\"%3\" y=\"%4\" unit=\"km\"/><MapPosition x=\"98\" y=\"98\"/></Control>"
+		                                    "<Control><ControlCode>43</ControlCode><ControlPosition x=\"%5\" y=\"%6\" unit=\"WGS-84\"/><MapPosition x=\"97\" y=\"97\"/></Control>"
+		                                    "<Control><ControlCode>44</ControlCode><ControlPosition x=\"1\" y=\"2\" unit=\"other\"/><MapPosition x=\"96\" y=\"-96\"/></Control>")
+		                     .arg(projected.x(), 0, 'f', 3).arg(projected.y(), 0, 'f', 3)
+		                     .arg(projected.x() / 1000.0, 0, 'f', 6).arg(projected.y() / 1000.0, 0, 'f', 6)
+		                     .arg(geographic.longitude(), 0, 'f', 8).arg(geographic.latitude(), 0, 'f', 8).toUtf8();
+		auto const report = importBytes(map, courseDataFile2(content));
+		QVERIFY2(report.ok, qPrintable(report.error));
+		QCOMPARE(report.objects_added, 4);
+		QVERIFY(near(placeOf(map, QStringLiteral("41")), 12.0, 7.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("42")), 12.0, 7.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("43")), -8.0, 3.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("44")), 96.0, 96.0));
+		// Without georeferencing it is the place on the map.
+		Map local;
+		fillSymbols(local);
+		QVERIFY(importBytes(local, courseDataFile2(content)).ok);
+		QVERIFY(near(placeOf(local, QStringLiteral("41")), 99.0, -99.0));
+		QVERIFY(near(placeOf(local, QStringLiteral("43")), 97.0, -97.0));
+	}
+	{
+		// (4) Into what is there: nothing is made twice, and the variations of a relay of the map are no courses.
+		Map map;
+		fillInterchangeMap(map);
+		auto const before = map.courseData();
+		auto const report = importBytes(map, iof2File());
+		QVERIFY2(report.ok, qPrintable(report.error));
+		QCOMPARE(report.objects_added, 0);
+		QCOMPARE(report.objects_found, 5);
+		QCOMPARE(report.courses_added, 0);
+		QCOMPARE(report.courses_existing, (QStringList{ QStringLiteral("A"), QStringLiteral("B") }));
+		QCOMPARE(report.relay_variants, 2);
+		QCOMPARE(report.classes_added, 2);
+		QCOMPARE(int(map.courseData().courses.size()), int(before.courses.size()));
+		// A start which a variation states in full is a course object too, and no control is left out for it.
+		Map inline_map;
+		fillSymbols(inline_map);
+		auto const inline_report = importBytes(inline_map, courseDataFile2(
+		    "<Control><ControlCode>31</ControlCode><MapPosition x=\"10\" y=\"0\"/></Control>"
+		    "<FinishPoint><FinishPointCode>F1</FinishPointCode><MapPosition x=\"30\" y=\"0\"/></FinishPoint>"
+		    "<Course><CourseName>C</CourseName><CourseVariation><CourseVariationId>0</CourseVariationId><CourseLength>300</CourseLength>"
+		    "<StartPoint><StartPointCode>S7</StartPointCode><MapPosition x=\"1\" y=\"-1\"/></StartPoint>"
+		    "<CourseControl><Sequence>1</Sequence><ControlCode>31</ControlCode></CourseControl>"
+		    "<FinishPointCode>F1</FinishPointCode></CourseVariation></Course>"));
+		QVERIFY2(inline_report.ok, qPrintable(inline_report.error));
+		QCOMPARE(inline_report.objects_added, 3);
+		QVERIFY(near(placeOf(inline_map, QStringLiteral("S7")), 1.0, 1.0));
+		QCOMPARE(itemsOf(inline_map.courseData(), QStringLiteral("C")), QStringLiteral("S7 31 F1"));
+	}
+	{
+		// (5) Refused, and nothing changed: course data of another namespace, and a file which ends in its middle.
+		Map map;
+		fillSymbols(map);
+		auto report = importBytes(map, QByteArray("<?xml version=\"1.0\"?><CourseData xmlns=\"http://example.org/other\"><Control/></CourseData>"));
+		QVERIFY(!report.ok && !report.error.isEmpty());
+		auto bytes = iof2File();
+		bytes.truncate(bytes.size() / 2);
+		report = importBytes(map, bytes);
+		QVERIFY(!report.ok && !report.error.isEmpty());
+		QCOMPARE(map.getNumObjects(), 0);
+		QVERIFY(map.courseData().isEmpty());
+	}
+}
+
+
+/// IOF XML 2.0.3 out, Accept (1) to (3)
+void CourseInterchangeTest::iof2ExportTest()
+{
+	Map source;
+	fillInterchangeMap(source);
+	QBuffer buffer;
+	buffer.open(QIODevice::WriteOnly);
+	auto const written = writeIofCourseData2(source, buffer);
+	auto const bytes = buffer.data();
+	QVERIFY2(written.ok, qPrintable(written.error));
+	
+	// (1) The file: the elements of the standard in its order.
+	QVERIFY(bytes.startsWith("<?xml"));
+	QVERIFY(bytes.contains("<!DOCTYPE CourseData SYSTEM \"IOFdata.dtd\">"));
+	QVERIFY(!bytes.contains("xmlns"));
+	QCOMPARE(written.controls, 5);
+	// A, B, the four variants of R, and Short, which has a control.
+	QCOMPARE(written.courses, 7);
+	QCOMPARE(written.classes, 3);
+	QCOMPARE(written.skipped_courses, QStringList{ QStringLiteral("Broken") });
+	auto const file = parse(bytes);
+	QCOMPARE(file.name, QStringLiteral("CourseData"));
+	QCOMPARE(file.first("IOFVersion")->attribute("version"), QStringLiteral("2.0.3"));
+	QCOMPARE(file.first("Map")->first("Scale")->text, QStringLiteral("10000"));
+	QVERIFY(file.first("Map")->first("MapPosition"));
+	QCOMPARE(int(file.all("StartPoint").size()), 1);
+	QCOMPARE(int(file.all("Control").size()), 3);
+	QCOMPARE(int(file.all("FinishPoint").size()), 1);
+	QCOMPARE(int(file.all("Course").size()), 4);
+	QVERIFY(bytes.indexOf("<StartPoint>") < bytes.indexOf("<Control>"));
+	QVERIFY(bytes.indexOf("<Control>") < bytes.indexOf("<FinishPoint>"));
+	QVERIFY(bytes.indexOf("<FinishPoint>") < bytes.indexOf("<Course>"));
+	auto const* control = file.all("Control")[0];
+	QCOMPARE(control->first("ControlCode")->text, QStringLiteral("31"));
+	QCOMPARE(control->first("ControlPosition")->attribute("unit"), QStringLiteral("WGS-84"));
+	QCOMPARE(control->first("PunchingUnit")->first("UnitCode")->text, QStringLiteral("131"));
+	QCOMPARE(control->first("PunchingUnit")->first("PunchingUnitType")->attribute("value"), QStringLiteral("other"));
+	QCOMPARE(control->first("MapPosition")->attribute("x"), QStringLiteral("10.00"));
+	QCOMPARE(control->first("MapPosition")->attribute("unit"), QStringLiteral("mm"));
+	// y runs upwards: 33 lies at (20, 10) in the map.
+	QCOMPARE(file.all("Control")[2]->first("MapPosition")->attribute("y"), QStringLiteral("-10.00"));
+	
+	auto const* a = file.all("Course")[0];
+	QCOMPARE(a->first("CourseName")->text, QStringLiteral("A"));
+	QCOMPARE(a->first("CourseId")->text, QStringLiteral("1"));
+	QCOMPARE(int(a->all("ClassShortName").size()), 2);
+	QCOMPARE(int(a->all("CourseVariation").size()), 1);
+	auto const* variation = a->first("CourseVariation");
+	QCOMPARE(variation->attribute("numberOfRunners"), QStringLiteral("40"));
+	QCOMPARE(variation->first("CourseVariationId")->text, QStringLiteral("0"));
+	QVERIFY(!variation->first("Name"));
+	auto const source_length = measureCourse(source, source.courseData(), *source.courseData().findCourse(QStringLiteral("A")));
+	QCOMPARE(variation->first("CourseLength")->text, QString::number(qRound(source_length.total_m)));
+	QCOMPARE(variation->first("CourseClimb")->text, QStringLiteral("50"));
+	QCOMPARE(variation->first("StartPointCode")->text, QStringLiteral("S1"));
+	QCOMPARE(int(variation->all("CourseControl").size()), 3);
+	QCOMPARE(variation->all("CourseControl")[0]->first("Sequence")->text, QStringLiteral("1"));
+	QCOMPARE(variation->all("CourseControl")[0]->first("ControlCode")->text, QStringLiteral("31"));
+	QCOMPARE(variation->all("CourseControl")[0]->first("LegLength")->text, QStringLiteral("100"));
+	QCOMPARE(variation->all("CourseControl")[2]->first("Sequence")->text, QStringLiteral("3"));
+	QCOMPARE(variation->first("FinishPointCode")->text, QStringLiteral("F1"));
+	QVERIFY(variation->first("DistanceToFinish"));
+	// The relay is one course with a variation for every variant.
+	auto const* relay = file.all("Course")[2];
+	QCOMPARE(relay->first("CourseName")->text, QStringLiteral("R"));
+	QCOMPARE(relay->first("ClassShortName")->text, QStringLiteral("Teams"));
+	QCOMPARE(int(relay->all("CourseVariation").size()), 4);
+	QCOMPARE(relay->all("CourseVariation")[1]->first("Name")->text, QStringLiteral("1B"));
+	QCOMPARE(relay->all("CourseVariation")[1]->first("CourseVariationId")->text, QStringLiteral("1"));
+	QCOMPARE(relay->all("CourseVariation")[1]->first("CourseControl")->first("ControlCode")->text, QStringLiteral("32"));
+	QVERIFY(relay->all("CourseVariation")[1]->attribute("numberOfRunners").isEmpty());
+	// A course of one control has neither start nor finish.
+	auto const* short_course = file.all("Course")[3];
+	QCOMPARE(short_course->first("CourseName")->text, QStringLiteral("Short"));
+	QVERIFY(!short_course->first("CourseVariation")->first("StartPointCode"));
+	QVERIFY(!short_course->first("CourseVariation")->first("FinishPointCode"));
+	
+	// (2) Read again into a map with the symbols and nothing else.
+	{
+		Map map;
+		fillSymbols(map);
+		auto const report = importBytes(map, bytes);
+		QVERIFY2(report.ok, qPrintable(report.error));
+		QCOMPARE(report.version, QStringLiteral("2.0.3"));
+		QCOMPARE(report.objects_added, 5);
+		QCOMPARE(report.courses_added, 7);
+		QCOMPARE(report.classes_added, 2);
+		QCOMPARE(report.classes_skipped, QStringList{ QStringLiteral("Teams") });
+		auto const& data = map.courseData();
+		QCOMPARE(objectsOf(data), QStringLiteral("S1 31 32 33 F1"));
+		QCOMPARE(data.findObject(QStringLiteral("31"))->punch_ids, QStringList{ QStringLiteral("131") });
+		QVERIFY(near(placeOf(map, QStringLiteral("S1")), 0.0, 0.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("33")), 20.0, 10.0));
+		QVERIFY(near(placeOf(map, QStringLiteral("F1")), 30.0, 0.0));
+		QCOMPARE(itemsOf(data, QStringLiteral("A")), QStringLiteral("S1 31 32 33 F1"));
+		QCOMPARE(data.findCourse(QStringLiteral("A"))->climb_m, 50);
+		auto const imported_length = measureCourse(map, data, *data.findCourse(QStringLiteral("A")));
+		QVERIFY(imported_length.known && std::abs(imported_length.total_m - source_length.total_m) <= 5.0);
+		// The crossing point has no place in the standard 2.0.3.
+		QCOMPARE(itemsOf(data, QStringLiteral("B")), QStringLiteral("S1 32 F1"));
+		QCOMPARE(itemsOf(data, QStringLiteral("R_1A")), QStringLiteral("S1 31 F1"));
+		QCOMPARE(itemsOf(data, QStringLiteral("R_2B")), QStringLiteral("S1 32 F1"));
+		QCOMPARE(itemsOf(data, QStringLiteral("Short")), QStringLiteral("31"));
+		QCOMPARE(data.classes[0].name, QStringLiteral("H21"));
+		QCOMPARE(data.classes[1].name, QStringLiteral("H20"));
+		// In a georeferenced map the places come by the geographic positions of the file.
+		Map geo;
+		fillSymbols(geo);
+		geo.setGeoreferencing(utm32Georeferencing());
+		QVERIFY(importBytes(geo, bytes).ok);
+		QVERIFY(near(placeOf(geo, QStringLiteral("33")), 20.0, 10.0, 0.02));
+	}
+	
+	// (3) Without georeferencing the file has no place in the terrain, and its places on the map are the same.
+	{
+		Map local;
+		fillInterchangeMap(local, false);
+		QBuffer local_buffer;
+		local_buffer.open(QIODevice::WriteOnly);
+		QVERIFY(writeIofCourseData2(local, local_buffer).ok);
+		QVERIFY(!local_buffer.data().contains("ControlPosition"));
+		QCOMPARE(parse(local_buffer.data()).all("Control")[0]->first("MapPosition")->attribute("x"), QStringLiteral("10.00"));
+		// A map without course data gives a file without points and courses.
+		Map empty;
+		fillSymbols(empty);
+		QBuffer empty_buffer;
+		empty_buffer.open(QIODevice::WriteOnly);
+		auto const nothing = writeIofCourseData2(empty, empty_buffer);
+		QVERIFY(nothing.ok);
+		QCOMPARE(nothing.controls, 0);
+		QCOMPARE(nothing.courses, 0);
+		QVERIFY(parse(empty_buffer.data()).all("Course").empty());
+	}
+	// A file is written whole or not at all.
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	auto const path = QDir(dir.path()).absoluteFilePath(QStringLiteral("old.xml"));
+	auto const files = writeIofCourseFile2(source, path);
+	QVERIFY2(files.ok, qPrintable(files.error));
+	QCOMPARE(files.files, QStringList{ path });
+	QCOMPARE(files.skipped_courses, QStringList{ QStringLiteral("Broken") });
+	QVERIFY(!writeIofCourseFile2(source, QDir(dir.path()).absoluteFilePath(QStringLiteral("nowhere/old.xml"))).ok);
+}
 /// Accept (7)
 void CourseInterchangeTest::gpxTest()
 {
@@ -1062,7 +1411,7 @@ void CourseInterchangeTest::editorTest()
 	auto* window = new MainWindow();
 	auto* editor = new MapEditorController(MapEditorController::MapEditor, map);
 	window->setController(editor);
-	for (auto const* id : { "course-export-iof", "course-export-gpx", "course-export-kml", "course-import-iof", "course-export-kmz", "course-import-gpx-kml" })
+	for (auto const* id : { "course-export-iof", "course-export-iof2", "course-export-gpx", "course-export-kml", "course-import-iof", "course-export-kmz", "course-import-gpx-kml" })
 		QVERIFY2(editor->getAction(id), id);
 	window->deleteLater();
 }

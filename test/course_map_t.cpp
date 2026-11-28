@@ -691,6 +691,7 @@ void CourseMapTest::runnerTest()
 		                             { QStringLiteral("content"), QStringLiteral("course-only") },
 		                             { QStringLiteral("intensity"), 60 },
 		                             { QStringLiteral("line_width"), 150 },
+		                             { QStringLiteral("black"), true },
 		                             { QStringLiteral("offset_x"), 2 } });
 		steps.push_back(QJsonObject{ { QStringLiteral("step"), QStringLiteral("export-course-maps") },
 		                             { QStringLiteral("folder"), QStringLiteral("descriptions") },
@@ -956,15 +957,18 @@ void CourseMapTest::dialogTest()
 	auto* stretch_x = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("course-maps-stretch-x"));
 	auto* offset_y = dialog.findChild<QDoubleSpinBox*>(QStringLiteral("course-maps-offset-y"));
 	auto* mirror = dialog.findChild<QCheckBox*>(QStringLiteral("course-maps-mirror"));
-	QVERIFY(content && intensity && line_width && stretch_x && offset_y && mirror);
+	auto* black = dialog.findChild<QCheckBox*>(QStringLiteral("course-maps-black"));
+	QVERIFY(content && intensity && line_width && stretch_x && offset_y && mirror && black);
 	QCOMPARE(content->count(), 3);
 	QVERIFY(dialog.options().content == CourseMapContent::Map);
-	QVERIFY(!stretch_x->isEnabled() && !offset_y->isEnabled() && !mirror->isEnabled());
+	QVERIFY(!stretch_x->isEnabled() && !offset_y->isEnabled() && !mirror->isEnabled() && !black->isEnabled());
+	QVERIFY(!dialog.options().black);
 	content->setCurrentIndex(1);
 	QVERIFY(dialog.options().content == CourseMapContent::CourseOnly);
-	QVERIFY(stretch_x->isEnabled() && offset_y->isEnabled() && mirror->isEnabled());
+	QVERIFY(stretch_x->isEnabled() && offset_y->isEnabled() && mirror->isEnabled() && black->isEnabled());
 	offset_y->setValue(3.0);
 	mirror->setChecked(true);
+	black->setChecked(true);
 	intensity->setValue(60);
 	line_width->setValue(150);
 	options = dialog.options();
@@ -972,9 +976,11 @@ void CourseMapTest::dialogTest()
 	QCOMPARE(options.line_width, 150);
 	QCOMPARE(options.offset_y, 3.0);
 	QVERIFY(options.mirror);
+	QVERIFY(options.black);
 	content->setCurrentIndex(2);
 	QVERIFY(dialog.options().content == CourseMapContent::Descriptions);
-	QVERIFY(!stretch_x->isEnabled() && !mirror->isEnabled());
+	QVERIFY(!stretch_x->isEnabled() && !mirror->isEnabled() && !black->isEnabled());
+	QVERIFY(!dialog.options().black);
 	content->setCurrentIndex(1);
 	format->setCurrentIndex(2);
 	QVERIFY(!content->isEnabled() && !intensity->isEnabled() && !line_width->isEnabled());
@@ -1450,6 +1456,27 @@ void CourseMapTest::printOptionsTest()
 	QVERIFY(near(pixel(image, -10.0, 10.0), purple));
 	QVERIFY(near(pixel(image, 30.0, 10.0), white));
 	options.mirror = false;
+	// Print black, Accept (21): the course alone in black, and the colours of the map as they were afterwards.
+	options.black = true;
+	image = imageOf(options);
+	QVERIFY(near(pixel(image, 10.0, 0.0), QColor(Qt::black)));
+	QVERIFY(near(pixel(image, -20.0, 20.0), QColor(Qt::black)));
+	QVERIFY(near(pixel(image, 5.0, 5.0), white));
+	QVERIFY(near(static_cast<const QColor&>(*map.getColor(0)), purple));
+	QVERIFY(!map.hasUnsavedChanges());
+	options.black = false;
+	image = imageOf(options);
+	QVERIFY(near(pixel(image, 10.0, 0.0), purple));
+	{
+		auto wrong = options;
+		wrong.black = true;
+		wrong.content = CourseMapContent::Map;
+		CourseMapExportReport report;
+		QVERIFY(courseMapImages(map, wrong, ppm, &report).empty());
+		QVERIFY(!report.ok && !report.error.isEmpty());
+		wrong.content = CourseMapContent::Descriptions;
+		QVERIFY(!courseMapOptionsError(wrong).isEmpty());
+	}
 	for (auto const& bad : { std::make_pair(&CourseMapExportOptions::offset_x, 26.0), std::make_pair(&CourseMapExportOptions::stretch_x, 120.0) })
 	{
 		auto wrong = options;

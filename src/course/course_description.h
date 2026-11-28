@@ -299,6 +299,16 @@ struct CourseDescriptionDrawing
 CourseDescriptionDrawing drawCourseDescriptions(const Map& map, const CourseData& data, const QString& course, int part = -1);
 
 /**
+ * Draws the description of a course with the upper left corner of its
+ * block at a place, whatever description objects the map has: in symbols,
+ * or in text. The box size and the title are those of the options of the
+ * data.
+ *
+ * See the design notes, "A sheet of control descriptions".
+ */
+CourseDescriptionDrawing drawCourseDescriptionAt(const Map& map, const CourseData& data, const QString& course, int part, const QPointF& origin, bool in_text);
+
+/**
  * Paints the descriptions with a painter which is set up for map coordinates.
  *
  * @param bounding_box  the part of the map which is painted, in mm

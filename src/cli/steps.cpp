@@ -55,6 +55,7 @@
 
 #include "job.h"
 #include "background_steps.h"  // foom
+#include "course_steps.h"  // foom
 #include "generator_steps.h"  // foom
 #include "mapper_config.h"
 #include "check/issue.h"  // foom
@@ -569,6 +570,15 @@ bool writeBytes(const QString& path, const QByteArray& bytes)
 	return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
 }
 
+// foom: the step `export-courses`: IOF XML of the standard 2.0.3 in place of 3.0.
+bool isIofVersion2(const Params& p)
+{
+	auto const version = p.optionalString("version", QStringLiteral("3.0"));
+	if (version != QLatin1String("3.0") && version != QLatin1String("2.0.3"))
+		p.fail(QLatin1String("\"version\" must be \"3.0\" or \"2.0.3\""));
+	return version == QLatin1String("2.0.3");
+}
+
 // foom: the design notes, "Headless runner", the step `export-courses`.
 CourseFileKind parseCourseFileKind(const Params& p, const QString& path)
 {
@@ -620,6 +630,19 @@ void validateExportCourses(const Params& p)
 	if (!course.isEmpty() && per_course)
 		p.fail(QLatin1String("give \"course\" or \"per_course\", not both"));
 	parseCourseKmzOptions(p, kind);
+}
+
+// foom: the step `import-courses`: which way y runs in the places on the map of an IOF XML file.
+IofImportOptions::YAxis parseIofYAxis(const Params& p)
+{
+	auto const axis = p.optionalString("y_axis", QStringLiteral("file"));
+	if (axis == QLatin1String("up"))
+		return IofImportOptions::Up;
+	if (axis == QLatin1String("down"))
+		return IofImportOptions::Down;
+	if (axis != QLatin1String("file"))
+		p.fail(QLatin1String("\"y_axis\" must be \"file\", \"up\" or \"down\""));
+	return IofImportOptions::FromFile;
 }
 
 // foom: the step `import-courses`: IOF XML, or GPX, KML and KMZ.
@@ -757,6 +780,7 @@ void parseCourseMapPrint(const Params& p, CourseMapExportOptions& options)
 	if (p.has("stretch_y"))
 		options.stretch_y = p.requireNumber("stretch_y");
 	options.mirror = p.optionalBool("mirror", false);
+	options.black = p.optionalBool("black", false);
 	if (p.has("offset_x"))
 		options.offset_x = p.requireNumber("offset_x");
 	if (p.has("offset_y"))
@@ -1383,8 +1407,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("export-courses"))  // foom
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "path", "format", "course", "per_course", "dpi", "tiles", "templates" });
+		p.checkKnown({ "path", "format", "course", "per_course", "dpi", "tiles", "templates", "version" });
 		validateExportCourses(p);
+		if (isIofVersion2(p) && parseCourseFileKind(p, p.requireString("path")) != CourseFileKind::IofXml)
+			p.fail(QLatin1String("\"version\" applies to IOF XML only"));
 	}
 	else if (name == QLatin1String("hill-shade"))  // foom
 	{
@@ -1397,8 +1423,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("import-courses"))  // foom
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "path", "format", "objects", "courses", "classes" });
-		parseImportCourseKind(p, p.requireString("path"));
+		p.checkKnown({ "path", "format", "objects", "courses", "classes", "y_axis" });
+		if (parseImportCourseKind(p, p.requireString("path")) != CourseFileKind::IofXml && p.has("y_axis"))
+			p.fail(QLatin1String("\"y_axis\" applies to IOF XML only"));
+		parseIofYAxis(p);
 		for (auto parameter : { "objects", "courses", "classes" })
 			p.optionalBool(parameter, true);
 	}
@@ -1459,7 +1487,7 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	{
 		p.requireMap(map_open);
 		p.checkKnown({ "folder", "courses", "relay", "extent", "scale", "canvases", "routes", "format", "placing",
-		               "content", "intensity", "line_width", "stretch_x", "stretch_y", "mirror", "offset_x", "offset_y" });
+		               "content", "intensity", "line_width", "stretch_x", "stretch_y", "mirror", "black", "offset_x", "offset_y" });
 		p.requireString("folder");
 		parseCourseNames(p);
 		parseRelayMaps(p);
@@ -1561,6 +1589,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	{
 		validateBackgroundStep(step, map_open);
 	}
+	else if (isCourseStep(name))  // foom
+	{
+		validateCourseStep(step, map_open);
+	}
 	else
 	{
 		p.fail(QString::fromLatin1("unknown step \"%1\"").arg(name));
@@ -1613,6 +1645,8 @@ StepResult StepRunner::run(const Step& step)
 		return runGeneratorStep(*map, step);
 	if (isBackgroundStep(name))  // foom
 		return runBackgroundStep(*map, map_path, job, step);
+	if (isCourseStep(name))  // foom
+		return runCourseStep(*map, map_path, job, step);
 	if (name == QLatin1String("field-copy-create"))
 		return fieldCopyCreate(step);
 	if (name == QLatin1String("merge-from-file"))
@@ -2458,7 +2492,11 @@ StepResult StepRunner::exportCoursesStep(const Step& step)
 	auto const kmz = parseCourseKmzOptions(p, kind);
 
 	CourseFilesReport report;
-	if (course.isEmpty())
+	if (isIofVersion2(p))
+	{
+		report = writeIofCourseFile2(*map, path);
+	}
+	else if (course.isEmpty())
 	{
 		report = writeCourseFiles(*map, path, kind, p.optionalBool("per_course", false), kmz);
 	}
@@ -2551,6 +2589,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	options.objects = p.optionalBool("objects", true);
 	options.courses = p.optionalBool("courses", true);
 	options.classes = p.optionalBool("classes", true);
+	options.y_axis = parseIofYAxis(p);
 	auto const report = importIofCourseData(*map, file, options);
 	if (!report.ok)
 		return failure(report.error);
@@ -2563,6 +2602,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	result.details.insert(QLatin1String("classes_added"), report.classes_added);
 	result.details.insert(QLatin1String("relay_variants"), report.relay_variants);
 	result.details.insert(QLatin1String("taped_routes"), report.taped_routes);
+	result.details.insert(QLatin1String("version"), report.version);
 	auto const insertList = [&result](const char* name, const QStringList& list) {
 		if (!list.isEmpty())
 			result.details.insert(QLatin1String(name), jsonList(list));
@@ -2571,6 +2611,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	insertList("courses_existing", report.courses_existing);
 	insertList("codes_missing", report.codes_missing);
 	insertList("classes_skipped", report.classes_skipped);
+	insertList("courses_empty", report.courses_empty);
 	return result;
 }
 
