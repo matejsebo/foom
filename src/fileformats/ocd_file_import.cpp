@@ -2671,6 +2671,9 @@ void OcdFileImport::setBasicAttributes(OcdFileImport::OcdImportedTextSymbol* sym
 		symbol->character_spacing = char_spacing / 100.0f;
 	
 	symbol->word_spacing = (attributes.word_spacing - char_spacing) / 100.0f;  // foom
+	// foom: every space after the first of a row of spaces has a width of its own,
+	// see the design notes, "Runs of spaces".
+	symbol->setLegacySpaceRuns(true);
 	
 	symbol->updateQFont();
 }
