@@ -213,6 +213,40 @@ bool DrawCircleTool::keyPressEvent(QKeyEvent* event)
 	return false;
 }
 
+// foom
+bool DrawCircleTool::acceptsNumericVertices() const
+{
+	return true;
+}
+
+// foom
+void DrawCircleTool::acceptNumericVertex(const MapCoordF& map_coord)
+{
+	// the design notes, "Numeric entry bar": the first vertex is one end of
+	// a diameter and the second its other end, as two clicks would be.
+	auto* widget = editor->getMainWidget();
+	auto const pos = widget->mapToViewport(map_coord);
+	if (first_point_set)
+	{
+		QMouseEvent move(QEvent::MouseMove, pos, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		mouseMoveEvent(&move, map_coord, widget);
+	}
+	QMouseEvent press(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	mousePressEvent(&press, map_coord, widget);
+	QMouseEvent release(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+	mouseReleaseEvent(&release, map_coord, widget);
+	// Nothing after this: finishing may delete the tool.
+}
+
+// foom
+bool DrawCircleTool::numericReferenceVertex(MapCoordF& out) const
+{
+	if (!editingInProgress() || !first_point_set)
+		return false;
+	out = circle_start_pos_map;
+	return true;
+}
+
 void DrawCircleTool::draw(QPainter* painter, MapWidget* widget)
 {
 	if (editingInProgress() && first_point_set && preview_path && !is_helper_tool && legibilityHaloEnabled())  // foom

@@ -73,6 +73,10 @@ public:
 	
 	void draw(QPainter* painter, MapWidget* widget) override;
 	
+	bool acceptsNumericVertices() const override;  // foom
+	void acceptNumericVertex(const MapCoordF& map_coord) override;  // foom
+	bool numericReferenceVertex(MapCoordF& out) const override;  // foom
+	
 protected slots:
 	void updateDirtyRect();
 	

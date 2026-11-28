@@ -199,6 +199,41 @@ bool DrawRectangleTool::mousePressEvent(QMouseEvent* event, const MapCoordF& map
 	return true;
 }
 
+// foom
+bool DrawRectangleTool::acceptsNumericVertices() const
+{
+	return true;
+}
+
+// foom
+void DrawRectangleTool::acceptNumericVertex(const MapCoordF& map_coord)
+{
+	// the design notes, "Numeric entry bar": a vertex is a corner, as a click
+	// at that place would be, so the tool keeps its right angles.
+	auto* widget = cur_map_widget ? cur_map_widget : editor->getMainWidget();
+	auto const pos = widget->mapToViewport(map_coord);
+	ctrl_pressed = false;
+	shift_pressed = false;
+	no_more_effect_on_click = false;
+	QMouseEvent move(QEvent::MouseMove, pos, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+	mouseMoveEvent(&move, map_coord, widget);
+	QMouseEvent press(QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+	mousePressEvent(&press, map_coord, widget);
+	QMouseEvent release(QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+	mouseReleaseEvent(&release, map_coord, widget);
+}
+
+// foom
+bool DrawRectangleTool::numericReferenceVertex(MapCoordF& out) const
+{
+	if (!editingInProgress() || !preview_path || angles.empty()
+	    || preview_path->getCoordinateCount() < angles.size())
+		return false;
+	// The last corner which is fixed; the one after it follows the cursor.
+	out = MapCoordF(preview_path->getRawCoordinateVector()[angles.size() - 1]);
+	return true;
+}
+
 bool DrawRectangleTool::mouseMoveEvent(QMouseEvent* event, const MapCoordF& map_coord, MapWidget* widget)
 {
 	Q_UNUSED(widget);
