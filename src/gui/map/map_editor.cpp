@@ -1550,6 +1550,7 @@ void MapEditorController::createActions()
 	course_check_act = newAction("course-check", tr("Consistency check"), this, SLOT(runCourseCheck()), nullptr, tr("Check the courses, the controls and their descriptions, and list what is found in the issues window."));
 	// foom: the design notes, "Interchange: IOF XML, GPX and KML"
 	course_export_iof_act = newAction("course-export-iof", tr("Export courses (IOF XML 3.0)..."), this, SLOT(exportCoursesIofClicked()), nullptr, tr("Write the course objects, the courses and the classes as course data of the IOF Data Standard 3.0."));
+	course_export_iof2_act = newAction("course-export-iof2", tr("Export courses (IOF XML 2.0.3)..."), this, SLOT(exportCoursesIof2Clicked()), nullptr, tr("Write the course objects, the courses and the classes as course data of the IOF Data Standard 2.0.3, for programs which do not read 3.0."));
 	course_export_gpx_act = newAction("course-export-gpx", tr("Export courses (GPX)..."), this, SLOT(exportCoursesGpxClicked()), nullptr, tr("Write start, controls and finish as waypoints and the courses as tracks."));
 	course_export_kml_act = newAction("course-export-kml", tr("Export courses (KML)..."), this, SLOT(exportCoursesKmlClicked()), nullptr, tr("Write start, controls and finish as placemarks and the courses as lines."));
 	course_export_kmz_act = newAction("course-export-kmz", tr("Export courses (KMZ)..."), this, SLOT(exportCoursesKmzClicked()), nullptr, tr("Write the placemarks and lines of the courses together with a picture of the map, or of the map of the course."));
@@ -2103,6 +2104,7 @@ void MapEditorController::createMenuAndToolbars()
 	courses_menu->addAction(course_report_act);  // foom
 	courses_menu->addSeparator();
 	courses_menu->addAction(course_export_iof_act);
+	courses_menu->addAction(course_export_iof2_act);  // foom
 	courses_menu->addAction(course_export_gpx_act);
 	courses_menu->addAction(course_export_kml_act);
 	courses_menu->addAction(course_export_kmz_act);
@@ -6173,6 +6175,31 @@ void MapEditorController::exportCoursesIofClicked()
 	exportCourses(window, map, CourseFileKind::IofXml);
 }
 
+// foom: the design notes, "Interchange: IOF XML 2.0.3 out"
+void MapEditorController::exportCoursesIof2Clicked()
+{
+	auto const title = tr("Export courses (IOF XML 2.0.3)");
+	if (map->courseData().isEmpty())
+	{
+		QMessageBox::information(window, title, tr("The map has no course objects and no courses."));
+		return;
+	}
+	auto path = QFileDialog::getSaveFileName(window, title, QFileInfo(window->currentPath()).path(), tr("IOF XML files (*.xml)"));
+	if (path.isEmpty())
+		return;
+	if (QFileInfo(path).suffix().isEmpty())
+		path += QLatin1String(".xml");
+	auto const report = writeIofCourseFile2(*map, path);
+	if (!report.ok)
+	{
+		QMessageBox::warning(window, title, report.error);
+		return;
+	}
+	QString message = tr("%n file(s) were written.", nullptr, report.files.size());
+	if (!report.skipped_courses.isEmpty())
+		message += QLatin1Char('\n') + tr("Left out, for a fault of their variations or for having no control: %1.").arg(report.skipped_courses.join(QLatin1String(", ")));
+	QMessageBox::information(window, title, message);
+}
 void MapEditorController::exportCoursesGpxClicked()
 {
 	exportCourses(window, map, CourseFileKind::Gpx);

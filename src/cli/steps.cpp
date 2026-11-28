@@ -570,6 +570,15 @@ bool writeBytes(const QString& path, const QByteArray& bytes)
 	return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
 }
 
+// foom: the step `export-courses`: IOF XML of the standard 2.0.3 in place of 3.0.
+bool isIofVersion2(const Params& p)
+{
+	auto const version = p.optionalString("version", QStringLiteral("3.0"));
+	if (version != QLatin1String("3.0") && version != QLatin1String("2.0.3"))
+		p.fail(QLatin1String("\"version\" must be \"3.0\" or \"2.0.3\""));
+	return version == QLatin1String("2.0.3");
+}
+
 // foom: the design notes, "Headless runner", the step `export-courses`.
 CourseFileKind parseCourseFileKind(const Params& p, const QString& path)
 {
@@ -1398,8 +1407,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("export-courses"))  // foom
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "path", "format", "course", "per_course", "dpi", "tiles", "templates" });
+		p.checkKnown({ "path", "format", "course", "per_course", "dpi", "tiles", "templates", "version" });
 		validateExportCourses(p);
+		if (isIofVersion2(p) && parseCourseFileKind(p, p.requireString("path")) != CourseFileKind::IofXml)
+			p.fail(QLatin1String("\"version\" applies to IOF XML only"));
 	}
 	else if (name == QLatin1String("hill-shade"))  // foom
 	{
@@ -2481,7 +2492,11 @@ StepResult StepRunner::exportCoursesStep(const Step& step)
 	auto const kmz = parseCourseKmzOptions(p, kind);
 
 	CourseFilesReport report;
-	if (course.isEmpty())
+	if (isIofVersion2(p))
+	{
+		report = writeIofCourseFile2(*map, path);
+	}
+	else if (course.isEmpty())
 	{
 		report = writeCourseFiles(*map, path, kind, p.optionalBool("per_course", false), kmz);
 	}

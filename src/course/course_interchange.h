@@ -35,8 +35,8 @@ class MapView;
 
 /**
  * The interchange of courses with other programs: the CourseData of the
- * IOF Data Standard 3.0 out and in and of 2.0.3 in, GPX and KML out and
- * in, and KMZ with a picture of the map.
+ * IOF Data Standard 3.0 and 2.0.3 out and in, GPX and KML out and in,
+ * and KMZ with a picture of the map.
  *
  * See the design notes, "Interchange: IOF XML, GPX and KML",
  * "Interchange: GPX and KML in, and a KMZ with the map" and
@@ -65,6 +65,14 @@ struct CourseExportReport
  */
 CourseExportReport writeIofCourseData(const Map& map, QIODevice& device);
 
+/**
+ * Writes the course objects, the courses and their classes as CourseData of
+ * the IOF Data Standard 2.0.3: a course without variations with one
+ * variation, a relay with a variation for every variant.
+ *
+ * See the design notes, "Interchange: IOF XML 2.0.3 out".
+ */
+CourseExportReport writeIofCourseData2(const Map& map, QIODevice& device);
 /**
  * Writes start, controls and finish as waypoints and the courses without
  * variations as tracks, in GPX 1.1. With the name of a course, that
@@ -123,6 +131,10 @@ struct CourseFilesReport
  * beside it. A file which cannot be written whole is not left behind.
  */
 CourseFilesReport writeCourseFiles(Map& map, const QString& path, CourseFileKind kind, bool per_course, const CourseKmzOptions& kmz = {});
+
+
+/** Writes the courses into a file of the IOF Data Standard 2.0.3. A file which cannot be written whole is not left behind. */
+CourseFilesReport writeIofCourseFile2(const Map& map, const QString& path);
 
 
 /** What is taken from a file of the IOF. */

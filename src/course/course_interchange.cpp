@@ -1787,6 +1787,223 @@ CourseExportReport writeIofCourseData(const Map& map, QIODevice& device)
 
 
 
+// The design notes, "Interchange: IOF XML 2.0.3 out".
+
+CourseExportReport writeIofCourseData2(const Map& map, QIODevice& device)
+{
+	CourseExportReport report;
+	auto const& data = map.courseData();
+	auto const& georef = map.getGeoreferencing();
+	auto const georeferenced = isGeoreferenced(map);
+	
+	QXmlStreamWriter xml(&device);
+	xml.setAutoFormatting(true);
+	xml.writeStartDocument();
+	xml.writeDTD(QStringLiteral("<!DOCTYPE CourseData SYSTEM \"IOFdata.dtd\">"));
+	xml.writeStartElement(QStringLiteral("CourseData"));
+	xml.writeEmptyElement(QStringLiteral("IOFVersion"));
+	xml.writeAttribute(QStringLiteral("version"), QStringLiteral("2.0.3"));
+	
+	// The map: its scale, and the upper left corner of what it holds.
+	auto extent = map.calculateExtent();
+	for (auto const& object : data.objects)
+	{
+		for (auto const& point : placeOf(map, data, object.code).points)
+		{
+			if (extent.isValid())
+				rectInclude(extent, point);
+			else
+				extent = QRectF(point, QSizeF(0.0001, 0.0001));
+		}
+	}
+	if (!extent.isValid())
+		extent = QRectF(0.0, 0.0, 0.0001, 0.0001);
+	xml.writeStartElement(QStringLiteral("Map"));
+	xml.writeTextElement(QStringLiteral("Scale"), QString::number(map.getScaleDenominator()));
+	writeMapPosition(xml, QStringLiteral("MapPosition"), extent.topLeft());
+	xml.writeEndElement();
+	
+	// The starts, the controls and the finishes, in the order of the standard.
+	struct Point
+	{
+		CourseObject::Kind kind;
+		const char* element;
+		const char* code_element;
+	};
+	for (auto const& point : { Point{ CourseObject::Start, "StartPoint", "StartPointCode" },
+							   Point{ CourseObject::Control, "Control", "ControlCode" },
+							   Point{ CourseObject::Finish, "FinishPoint", "FinishPointCode" } })
+	{
+		for (auto const& object : data.objects)
+		{
+			if (object.kind != point.kind)
+				continue;
+			xml.writeStartElement(QLatin1String(point.element));
+			xml.writeTextElement(QLatin1String(point.code_element), object.code);
+			auto const place = placeOf(map, data, object.code);
+			auto ok = false;
+			auto const geographic = place.known && georeferenced ? georef.toGeographicCoords(place.entry, &ok) : LatLon{};
+			if (ok)
+			{
+				xml.writeEmptyElement(QStringLiteral("ControlPosition"));
+				xml.writeAttribute(QStringLiteral("x"), number(geographic.longitude(), 7));
+				xml.writeAttribute(QStringLiteral("y"), number(geographic.latitude(), 7));
+				xml.writeAttribute(QStringLiteral("unit"), QStringLiteral("WGS-84"));
+			}
+			// A start has no punching unit in the standard.
+			if (point.kind != CourseObject::Start)
+			{
+				for (auto const& id : object.punch_ids)
+				{
+					xml.writeStartElement(QStringLiteral("PunchingUnit"));
+					xml.writeTextElement(QStringLiteral("UnitCode"), id);
+					xml.writeEmptyElement(QStringLiteral("PunchingUnitType"));
+					xml.writeAttribute(QStringLiteral("value"), QStringLiteral("other"));
+					xml.writeEndElement();
+				}
+			}
+			if (place.known)
+				writeMapPosition(xml, QStringLiteral("MapPosition"), place.entry);
+			xml.writeEndElement();
+			++report.controls;
+		}
+	}
+	
+	// The courses: a course without variations has one variation, a relay one for every variant.
+	auto const out = collectCourses(data);
+	QStringList left_out;
+	auto course_id = 0;
+	for (std::size_t first = 0; first < out.courses.size(); )
+	{
+		auto const& family = out.courses[first].family;
+		auto last = first + 1;
+		while (!family.isEmpty() && last < out.courses.size() && out.courses[last].family == family)
+			++last;
+		auto const course_name = family.isEmpty() ? out.courses[first].name : family;
+		
+		// What can be written of the variations: a start, controls, a finish.
+		struct Variation
+		{
+			QString name;
+			const Course* course;
+			std::vector<Visit> visits;
+		};
+		std::vector<Variation> variations;
+		for (auto i = first; i < last; ++i)
+		{
+			auto const& entry = out.courses[i];
+			auto visits = visitsOf(map, data, entry.course);
+			auto const controls = std::count_if(begin(visits), end(visits), [](const Visit& visit) { return visit.type == CourseItem::Control; });
+			if (controls == 0)
+				left_out.push_back(entry.name);
+			else
+				variations.push_back({ family.isEmpty() ? QString() : entry.name.mid(family.size() + 1), &entry.course, std::move(visits) });
+		}
+		first = last;
+		if (variations.empty())
+			continue;
+		
+		xml.writeStartElement(QStringLiteral("Course"));
+		xml.writeTextElement(QStringLiteral("CourseName"), course_name);
+		xml.writeTextElement(QStringLiteral("CourseId"), QString::number(++course_id));
+		auto runners = 0;
+		for (auto const& course_class : data.classes)
+		{
+			if (course_class.course != course_name)
+				continue;
+			xml.writeTextElement(QStringLiteral("ClassShortName"), course_class.name);
+			runners += std::max(0, course_class.runners);
+			++report.classes;
+		}
+		for (std::size_t v = 0; v < variations.size(); ++v)
+		{
+			auto const& variation = variations[v];
+			xml.writeStartElement(QStringLiteral("CourseVariation"));
+			if (family.isEmpty() && runners > 0)
+				xml.writeAttribute(QStringLiteral("numberOfRunners"), QString::number(runners));
+			xml.writeTextElement(QStringLiteral("CourseVariationId"), QString::number(v));
+			if (!variation.name.isEmpty())
+				xml.writeTextElement(QStringLiteral("Name"), variation.name);
+			auto const length = measureCourse(map, data, *variation.course);
+			xml.writeTextElement(QStringLiteral("CourseLength"), QString::number(length.known ? qRound(length.total_m) : 0));
+			if (variation.course->climb_m != 0)
+				xml.writeTextElement(QStringLiteral("CourseClimb"), QString::number(variation.course->climb_m));
+			// The standard has one start and one finish: the first and the last. A start or a finish between them is passed over.
+			auto const& visits = variation.visits;
+			if (visits.front().type == CourseItem::Start)
+				xml.writeTextElement(QStringLiteral("StartPointCode"), visits.front().code);
+			auto sequence = 0;
+			for (auto const& visit : visits)
+			{
+				if (visit.type != CourseItem::Control)
+					continue;
+				xml.writeStartElement(QStringLiteral("CourseControl"));
+				if (visit.taped_m >= 0.0)
+					xml.writeAttribute(QStringLiteral("markedRoute"), QStringLiteral("Y"));
+				xml.writeTextElement(QStringLiteral("Sequence"), QString::number(++sequence));
+				xml.writeTextElement(QStringLiteral("ControlCode"), visit.code);
+				if (visit.leg_m >= 0.0)
+					xml.writeTextElement(QStringLiteral("LegLength"), QString::number(qRound(visit.leg_m)));
+				xml.writeEndElement();
+			}
+			if (visits.back().type == CourseItem::Finish)
+			{
+				xml.writeTextElement(QStringLiteral("FinishPointCode"), visits.back().code);
+				if (visits.back().leg_m >= 0.0)
+					xml.writeTextElement(QStringLiteral("DistanceToFinish"), QString::number(qRound(visits.back().leg_m)));
+			}
+			xml.writeEndElement();
+		}
+		xml.writeEndElement();
+		report.courses += int(variations.size());
+	}
+	for (auto const& course : data.courses)
+	{
+		if (left_out.contains(course.name) || out.faulty.contains(course.name))
+			report.skipped_courses.push_back(course.name);
+	}
+	for (auto const& name : qAsConst(left_out))
+	{
+		if (!report.skipped_courses.contains(name))
+			report.skipped_courses.push_back(name);
+	}
+	
+	xml.writeEndElement();  // CourseData
+	xml.writeEndDocument();
+	
+	report.ok = !xml.hasError();
+	if (!report.ok)
+		report.error = tr("The file could not be written.");
+	return report;
+}
+
+
+CourseFilesReport writeIofCourseFile2(const Map& map, const QString& path)
+{
+	CourseFilesReport report;
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly))
+	{
+		report.error = tr("The file %1 cannot be written.").arg(path);
+		return report;
+	}
+	auto const written = writeIofCourseData2(map, file);
+	if (!written.ok)
+	{
+		file.cancelWriting();
+		report.error = written.error;
+		return report;
+	}
+	if (!file.commit())
+	{
+		report.error = tr("The file %1 cannot be written.").arg(path);
+		return report;
+	}
+	report.ok = true;
+	report.files.push_back(path);
+	report.skipped_courses = written.skipped_courses;
+	return report;
+}
 CourseExportReport writeCoursesGpx(const Map& map, QIODevice& device, const QString& course)
 {
 	CourseExportReport report;

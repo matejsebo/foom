@@ -429,6 +429,27 @@ void RunnerCoursesTest::iof2ImportTest()
 	});
 	QVERIFY2(result.exit_code == 0, result.all().constData());
 	QVERIFY(std::abs(place("old-down.foom").y() + 4.0) < 0.01);
+	QCOMPARE(place("old-down.foom").x(), place("old-up.foom").x());
+	
+	// IOF XML 2.0.3 out, Accept (4)
+	result = runJob("old-out.json", {
+		openEvent(),
+		stepOf("export-courses", {{ QStringLiteral("path"), QStringLiteral("written.xml") }, { QStringLiteral("version"), QStringLiteral("2.0.3") }}),
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("written.xml") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(readFile("written.xml").contains("<IOFVersion version=\"2.0.3\"/>"));
+	QCOMPARE(result.logOf("import-courses").value(QLatin1String("version")).toString(), QStringLiteral("2.0.3"));
+	QCOMPARE(result.logOf("import-courses").value(QLatin1String("objects_added")).toInt(), 4);
+	for (auto const& fault : QList<QJsonObject>{
+			 {{ QStringLiteral("path"), QStringLiteral("bad.xml") }, { QStringLiteral("version"), QStringLiteral("4") }},
+			 {{ QStringLiteral("path"), QStringLiteral("bad.gpx") }, { QStringLiteral("version"), QStringLiteral("2.0.3") }} })
+	{
+		auto const refused = runJob("old-out-bad.json", { openEvent(), stepOf("export-courses", fault) });
+		QVERIFY2(refused.exit_code == 2, refused.all().constData());
+		QVERIFY2(refused.all().contains("version"), refused.all().constData());
+	}
 	
 	result = runJob("old-bad.json", {
 		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
