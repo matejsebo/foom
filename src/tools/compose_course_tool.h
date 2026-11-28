@@ -47,7 +47,8 @@ class MapWidget;
  * Composes the course which is chosen in the course dock: a click puts a
  * start, a control or an object which is there at its end, a double click
  * the finish; a click on a leg begins inserting there; Ctrl and a click
- * take an object out of the course.
+ * take an object out of the course; a drag moves a start, a control or a
+ * finish.
  *
  * What the clicks do is CourseComposer's business. See
  * the design notes, "Composing a course and the bulk commands".
@@ -69,7 +70,10 @@ protected:
 	void updateStatusText() override;
 	
 	void clickRelease() override;
+	void dragStart() override;
+	void dragMove() override;
 	void dragFinish() override;
+	void dragCanceled() override;
 	void mouseMove() override;
 	bool keyPress(QKeyEvent* event) override;
 	
@@ -89,6 +93,8 @@ private:
 	/** The release which follows a double click is no click. */
 	bool skip_release = false;
 	bool mouse_in_map = false;
+	/** The start, the control or the finish which the drag moves; empty for a drag which is a click. */
+	QString dragged_code;
 };
 
 

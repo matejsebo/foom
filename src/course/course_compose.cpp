@@ -491,6 +491,51 @@ CourseComposer::Result CourseComposer::removeAt(const MapCoordF& pos, double rea
 }
 
 
+QString CourseComposer::movableAt(const MapCoordF& pos, double reach) const
+{
+	auto const target = targetAt(pos, reach);
+	MapCoordF place;
+	return target.what == Target::Object && placeOf(target.code, place) ? target.code : QString();
+}
+
+
+bool CourseComposer::placeOf(const QString& code, MapCoordF& place) const
+{
+	auto const* course_object = map.courseData().findObject(code);
+	auto const* object = course_object && !course_object->object.isNull() ? map.findObject(course_object->object) : nullptr;
+	if (!object || object->getType() != Object::Point)
+		return false;
+	place = object->asPoint()->getCoordF();
+	return true;
+}
+
+
+CourseComposer::Result CourseComposer::moveObject(const MapCoordF& from, const MapCoordF& to, double reach)
+{
+	Result result;
+	auto const code = movableAt(from, reach);
+	if (code.isEmpty() || from == to)
+		return result;
+	auto* object = map.findObject(map.courseData().findObject(code)->object);
+	auto const part_index = partOf(map, object);
+	if (part_index < 0)
+		return result;
+	
+	// What the mouse held of the object stays under the mouse.
+	auto* undo_step = new ReplaceObjectsUndoStep(&map);
+	undo_step->setPartIndex(part_index);
+	undo_step->addObject(object, object->duplicate());
+	auto* point = object->asPoint();
+	point->setPosition(point->getCoordF() + (to - from));
+	point->update();
+	map.setObjectsDirty();
+	map.push(undo_step);
+	select(map, object);
+	
+	result.outcome = Moved;
+	result.code = code;
+	return result;
+}
 bool CourseComposer::inInsertMode() const
 {
 	auto const* course = findCourse();
