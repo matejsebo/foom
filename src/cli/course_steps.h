@@ -37,7 +37,7 @@ struct Step;
 
 /**
  * Returns true for the steps of course setting which are kept here:
- * "export-course-descriptions".
+ * "export-course-descriptions" and "course-report".
  *
  * See "Headless runner" in the design notes.
  */

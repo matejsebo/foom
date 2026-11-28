@@ -241,6 +241,7 @@ private slots:
 	void importTest();
 	void importChoicesTest();
 	void iof2ImportTest();
+	void reportTest();
 	void kmzTest();
 	void gpxImportTest();
 };
@@ -435,6 +436,56 @@ void RunnerCoursesTest::iof2ImportTest()
 	});
 	QCOMPARE(result.exit_code, 2);
 	QVERIFY2(result.all().contains("y_axis"), result.all().constData());
+}
+
+
+
+/// The printed report: head line, page numbers and the legs of one course, Accept (15)
+void RunnerCoursesTest::reportTest()
+{
+	auto const result = runJob("report.json", {
+		openEvent(),
+		stepOf("course-report", {{ QStringLiteral("out"), QStringLiteral("report.pdf") }}),
+		stepOf("course-report", {
+			{ QStringLiteral("out"), QStringLiteral("report.html") },
+			{ QStringLiteral("statistics"), false },
+			{ QStringLiteral("title"), QStringLiteral("Spring <Cup>") },
+			{ QStringLiteral("date"), QStringLiteral("2026-11-21") },
+		}),
+		stepOf("course-report", {
+			{ QStringLiteral("out"), QStringLiteral("legs.htm") },
+			{ QStringLiteral("check"), false },
+			{ QStringLiteral("hide_single_legs"), true },
+			{ QStringLiteral("header"), false },
+		}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(readFile("report.pdf").startsWith("%PDF-"));
+	QVERIFY2(result.out.contains("\"pages\":"), result.all().constData());
+	auto const html = QString::fromUtf8(readFile("report.html"));
+	QVERIFY(html.contains(QStringLiteral("<h1>Spring &lt;Cup&gt;</h1>")));
+	QVERIFY(html.contains(QStringLiteral("2026-11-21")));
+	QVERIFY(html.contains(QStringLiteral("<h2>Consistency check</h2>")));
+	QVERIFY(!html.contains(QStringLiteral("<h2>Statistics</h2>")));
+	auto const legs = QString::fromUtf8(readFile("legs.htm"));
+	QVERIFY(legs.contains(QStringLiteral("<h2>Statistics</h2>")));
+	QVERIFY(!legs.contains(QStringLiteral("<h2>Consistency check</h2>")));
+	QVERIFY(legs.contains(QStringLiteral("Legs of one course only, which are left out:")));
+	
+	// What is wrong in a job is found before anything runs.
+	QList<QJsonObject> const faults = {
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("date"), QStringLiteral("tomorrow") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.txt") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("paper"), QStringLiteral("a4") }},
+		{{ QStringLiteral("out"), QStringLiteral("bad.pdf") }, { QStringLiteral("check"), false }, { QStringLiteral("statistics"), false }},
+		{{ QStringLiteral("title"), QStringLiteral("No file") }},
+	};
+	for (auto const& fault : faults)
+	{
+		auto const refused = runJob("report-bad.json", { openEvent(), stepOf("course-report", fault) });
+		QVERIFY2(refused.exit_code == 2, refused.all().constData());
+	}
+	QVERIFY(readFile("bad.pdf").isEmpty());
 }
 
 

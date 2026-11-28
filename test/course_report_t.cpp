@@ -33,9 +33,15 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QImage>
+#include <QMarginsF>
 #include <QObject>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTableWidget>
@@ -239,6 +245,7 @@ private slots:
 	void startsAndRelaysTest();  // foom
 	void printTest();
 	void printDialogTest();
+	void pagesTest();
 };
 
 
@@ -783,6 +790,22 @@ void CourseReportTest::printDialogTest()
 	QVERIFY(!dialog.html().contains(QStringLiteral("<h2>Statistics</h2>")));
 	QVERIFY(!view->toPlainText().contains(QStringLiteral("Course objects")));
 	
+	// The printed report: head line, page numbers and the legs of one course, Accept (14)
+	auto* hide_single = dialog.findChild<QCheckBox*>(QStringLiteral("course-report-hide-single"));
+	auto* header = dialog.findChild<QCheckBox*>(QStringLiteral("course-report-header"));
+	QVERIFY(hide_single && header);
+	QVERIFY(!hide_single->isChecked() && header->isChecked());
+	QVERIFY(!hide_single->isEnabled());
+	QVERIFY(dialog.options().page_header && !dialog.options().hide_single_legs);
+	statistics->setChecked(true);
+	QVERIFY(hide_single->isEnabled());
+	QVERIFY(dialog.html().contains(QStringLiteral("<td>32</td><td>31</td>")));
+	hide_single->setChecked(true);
+	QVERIFY(!dialog.html().contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(view->toPlainText().contains(QStringLiteral("Legs of one course only, which are left out: 4.")));
+	header->setChecked(false);
+	QVERIFY(!dialog.options().page_header && dialog.options().hide_single_legs);
+	
 	QTemporaryDir folder;
 	QVERIFY(folder.isValid());
 	auto const html_path = folder.filePath(QStringLiteral("report.html"));
@@ -797,6 +820,82 @@ void CourseReportTest::printDialogTest()
 }
 
 
+/// The printed report: head line, page numbers and the legs of one course, Accept (13)
+void CourseReportTest::pagesTest()
+{
+	Map map;
+	fillReportMap(map);
+	CourseReportOptions options;
+	options.title = QStringLiteral("Spring Cup");
+	options.date = QDate(2026, 11, 21);
+	
+	// The legs which one course alone has can be left out of the table.
+	auto const html = courseReportHtml(map, map.courseData(), options);
+	QVERIFY(html.contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(!html.contains(QStringLiteral("Legs of one course only")));
+	options.hide_single_legs = true;
+	auto const hidden = courseReportHtml(map, map.courseData(), options);
+	QVERIFY(!hidden.contains(QStringLiteral("<td>32</td><td>31</td>")));
+	QVERIFY(hidden.contains(QStringLiteral("<td>31</td><td>32</td><td>100 m</td>")));
+	QVERIFY(hidden.contains(QStringLiteral("Legs of one course only, which are left out: 4.")));
+	options.statistics = false;
+	QVERIFY(!courseReportHtml(map, map.courseData(), options).contains(QStringLiteral("Legs of one course only")));
+	options.statistics = true;
+	options.hide_single_legs = false;
+	
+	QCOMPARE(courseReportPageNumber(2, 6), QStringLiteral("Page 2 of 6"));
+	
+	// A page as an image: A4 at 100 pixels per inch, the rule of the head line 22 mm below its top, between the margins.
+	auto const darkInColumn = [](const QImage& image, int x, int first, int last) {
+		for (int y = first; y <= last; ++y)
+		{
+			if (qGray(image.pixel(x, y)) < 128)
+				return true;
+		}
+		return false;
+	};
+	auto count = 0;
+	auto image = courseReportPageImage(html, options, 0, 100.0, &count);
+	QCOMPARE(image.size(), QSize(827, 1169));
+	QVERIFY(count >= 1);
+	QVERIFY(darkInColumn(image, 700, 82, 92));
+	QVERIFY(darkInColumn(image, 100, 82, 92));
+	QVERIFY(!darkInColumn(image, 30, 82, 92));
+	QVERIFY(!darkInColumn(image, 800, 82, 92));
+	QVERIFY(courseReportPageImage(html, options, count, 100.0).isNull());
+	QVERIFY(courseReportPageImage(html, options, -1, 100.0).isNull());
+	// Without the head line the page has no rule, and the report has no more pages than with it.
+	options.page_header = false;
+	auto plain_count = 0;
+	image = courseReportPageImage(html, options, 0, 100.0, &plain_count);
+	QVERIFY(!image.isNull());
+	QVERIFY(!darkInColumn(image, 700, 82, 92));
+	QVERIFY(plain_count >= 1 && plain_count <= count);
+	
+	// The file has the pages which were painted.
+	QTemporaryDir folder;
+	QVERIFY(folder.isValid());
+	auto const pagesOf = [](const QString& path) {
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? int(file.readAll().count("/MediaBox")) : -1;
+	};
+	for (auto header : { true, false })
+	{
+		options.page_header = header;
+		auto const path = folder.filePath(header ? QStringLiteral("head.pdf") : QStringLiteral("plain.pdf"));
+		auto painted = 0;
+		{
+			QPdfWriter writer(path);
+			QVERIFY(writer.setPageLayout(QPageLayout(QPageSize(QPageSize::A4), QPageLayout::Portrait, QMarginsF(15.0, 15.0, 15.0, 15.0), QPageLayout::Millimeter)));
+			writer.setResolution(300);
+			painted = paintCourseReport(html, &writer, options);
+		}
+		QVERIFY(painted >= 1);
+		QCOMPARE(pagesOf(path), painted);
+	}
+	QVERIFY(writeCourseReportPdf(html, folder.filePath(QStringLiteral("report.pdf")), options));
+	QVERIFY(!writeCourseReportPdf(html, folder.filePath(QStringLiteral("no folder/report.pdf")), options));
+}
 /*
  * We don't need a real GUI window.
  *

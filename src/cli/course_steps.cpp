@@ -22,15 +22,23 @@
 
 #include <initializer_list>
 
+#include <Qt>
+#include <QByteArray>
+#include <QDate>
+#include <QFileInfo>
+#include <QIODevice>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLatin1String>
+#include <QSaveFile>
 #include <QStringList>
 
 #include "job.h"
 #include "core/map.h"
+#include "course/course_data.h"
 #include "course/course_description_sheet.h"
+#include "course/course_report_print.h"
 
 
 namespace OpenOrienteering {
@@ -40,6 +48,7 @@ namespace Cli {
 namespace {
 
 const QLatin1String descriptions_step("export-course-descriptions");
+const QLatin1String report_step("course-report");
 
 /// The parameters of a step, read with the messages of the runner.
 class Args
@@ -185,13 +194,73 @@ StepResult exportDescriptions(Map& map, const Job& job, const Step& step)
 	return result;
 }
 
+// The design notes, "The printed report: head line, page numbers and the legs of one course"
+bool isHtmlPath(const QString& path)
+{
+	return path.endsWith(QLatin1String(".html"), Qt::CaseInsensitive) || path.endsWith(QLatin1String(".htm"), Qt::CaseInsensitive);
+}
+
+CourseReportOptions reportOptions(const Args& a)
+{
+	auto const out = a.requireString("out");
+	if (!isHtmlPath(out) && !out.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive))
+		a.fail(QLatin1String("\"out\" must be a .pdf, .html or .htm file"));
+	CourseReportOptions options;
+	options.check = a.optionalBool("check", true);
+	options.statistics = a.optionalBool("statistics", true);
+	if (!options.check && !options.statistics)
+		a.fail(QLatin1String("the report needs \"check\" or \"statistics\""));
+	if (a.has("title"))
+		options.title = a.text("title");
+	if (a.has("date"))
+	{
+		options.date = QDate::fromString(a.requireString("date"), Qt::ISODate);
+		if (!options.date.isValid())
+			a.fail(QLatin1String("parameter \"date\" must be a date as YYYY-MM-DD"));
+	}
+	options.hide_single_legs = a.optionalBool("hide_single_legs", false);
+	options.page_header = a.optionalBool("header", true);
+	return options;
+}
+
+StepResult courseReport(Map& map, const QString& map_path, const Job& job, const Step& step)
+{
+	Args a(step);
+	auto options = reportOptions(a);
+	auto const path = job.resolvePath(a.requireString("out"));
+	// The title as the program gives it: that of the event, else the name of the file.
+	if (!a.has("title"))
+	{
+		options.title = map.courseData().options.eventTitle();
+		if (options.title.isEmpty())
+			options.title = QFileInfo(map_path).completeBaseName();
+	}
+	auto const html = courseReportHtml(map, map.courseData(), options);
+	StepResult result;
+	result.details.insert(QLatin1String("out"), path);
+	if (isHtmlPath(path))
+	{
+		QSaveFile file(path);
+		auto const bytes = html.toUtf8();
+		if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+			return failure(QString::fromLatin1("cannot write \"%1\"").arg(path));
+		return result;
+	}
+	if (!writeCourseReportPdf(html, path, options))
+		return failure(QString::fromLatin1("cannot write \"%1\"").arg(path));
+	int pages = 0;
+	courseReportPageImage(html, options, 0, 300.0, &pages);
+	result.details.insert(QLatin1String("pages"), pages);
+	return result;
+}
+
 }  // namespace
 
 
 
 bool isCourseStep(const QString& name)
 {
-	return name == descriptions_step;
+	return name == descriptions_step || name == report_step;
 }
 
 
@@ -205,14 +274,20 @@ void validateCourseStep(const Step& step, bool map_open)
 		a.requireString("path");
 		descriptionOptions(a);
 	}
+	else if (step.name == report_step)
+	{
+		a.checkKnown({ "out", "check", "statistics", "title", "date", "hide_single_legs", "header" });
+		reportOptions(a);
+	}
 }
 
 
 StepResult runCourseStep(Map& map, const QString& map_path, const Job& job, const Step& step)
 {
-	Q_UNUSED(map_path)
 	if (step.name == descriptions_step)
 		return exportDescriptions(map, job, step);
+	if (step.name == report_step)
+		return courseReport(map, map_path, job, step);
 	return failure(QString::fromLatin1("unknown step \"%1\"").arg(step.name));
 }
 
