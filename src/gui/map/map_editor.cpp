@@ -1275,6 +1275,7 @@ void MapEditorController::createActions()
 	newCheckAction("guides-show", tr("Show guides"), view_aids, SLOT(setGuidesVisible(bool)));  // foom
 	newCheckAction("guides-lock", tr("Lock guides"), view_aids, SLOT(setGuidesLocked(bool)));  // foom
 	newAction("guides-clear", tr("Clear guides"), view_aids, SLOT(clearGuides()));  // foom
+	newAction("guides-load", tr("Load guides from file..."), view_aids, SLOT(loadGuidesClicked()));  // foom
 	newAction("find-selected", tr("Find selected"), view_aids, SLOT(findSelected()));  // foom
 	newAction("view-move-to", tr("Move to coordinates..."), view_aids, SLOT(moveToClicked()));  // foom
 	bookmark_add_act = newAction("bookmark-add", tr("Add bookmark..."), this, SLOT(bookmarkAddClicked()));  // foom

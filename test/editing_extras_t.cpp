@@ -45,6 +45,7 @@
 
 #include "global.h"
 #include "core/georeferencing.h"
+#include "core/guides.h"
 #include "core/map.h"
 #include "core/map_color.h"
 #include "core/map_coord.h"
@@ -69,6 +70,7 @@
 #include "gui/map/map_widget.h"
 #include "gui/map/numeric_entry_bar.h"
 #include "gui/map/selection_dialogs.h"
+#include "gui/map/view_aids.h"
 #include "gui/widgets/symbol_render_widget.h"
 #include "gui/widgets/symbol_widget.h"
 #include "tools/draw_circle_tool.h"
@@ -651,6 +653,85 @@ private slots:
 		QCOMPARE(text.count("<rte>"), 0);
 		QCOMPARE(text.count("<wpt "), 1);
 		delete map.map;
+	}
+
+	/** The design notes, "Guides from another file". */
+	void guidesFromFile()
+	{
+		auto const guide = [](Qt::Orientation orientation, qint32 position) {
+			Guide g;
+			g.orientation = orientation;
+			g.position = position;
+			return g;
+		};
+		Guides mine;
+		mine.list = { guide(Qt::Vertical, 5000) };
+		Guides theirs;
+		theirs.list = { guide(Qt::Vertical, 5000), guide(Qt::Horizontal, -12500), guide(Qt::Vertical, 20000) };
+		theirs.visible = false;
+		theirs.locked = true;
+		{
+			auto merged = mine;
+			QCOMPARE(mergeGuides(merged, theirs), 2);
+			QCOMPARE(int(merged.list.size()), 3);
+			QVERIFY(merged.list[0] == theirs.list[0] && merged.list[1] == theirs.list[1] && merged.list[2] == theirs.list[2]);
+			QVERIFY(merged.visible && !merged.locked);
+			QCOMPARE(mergeGuides(merged, theirs), 0);
+			QCOMPARE(int(merged.list.size()), 3);
+		}
+
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const path = QDir(dir.path()).filePath(QStringLiteral("guides.omap"));
+		{
+			BasicMap other;
+			other.map->setGuides(theirs);
+			auto const* format = FileFormats.findFormat("XML");
+			QVERIFY(format);
+			auto exporter = format->makeExporter(path, other.map, nullptr);
+			QVERIFY(exporter && exporter->doExport());
+			delete other.map;
+		}
+		auto const not_a_map = QDir(dir.path()).filePath(QStringLiteral("other.omap"));
+		{
+			QFile file(not_a_map);
+			QVERIFY(file.open(QIODevice::WriteOnly));
+			file.write("no map");
+		}
+
+		BasicMap map;
+		map.map->setGuides(mine);
+		Editor editor(map.map);
+		auto* aids = editor.editor->viewAids();
+		QVERIFY(aids);
+		auto* action = editor.editor->getAction("guides-load");
+		QVERIFY(action);
+		QVERIFY(action->isEnabled());
+		auto const steps = map.map->undoManager().undoStepCount();
+		QString error;
+		QCOMPARE(aids->loadGuidesFrom(not_a_map, &error), -1);
+		QVERIFY(!error.isEmpty());
+		QCOMPARE(int(map.map->guides().list.size()), 1);
+		QCOMPARE(map.map->undoManager().undoStepCount(), steps);
+
+		QCOMPARE(aids->loadGuidesFrom(path), 2);
+		QCOMPARE(int(map.map->guides().list.size()), 3);
+		QVERIFY(map.map->guides().list[1] == theirs.list[1]);
+		QVERIFY(map.map->guides().list[2] == theirs.list[2]);
+		QVERIFY(map.map->guides().visible && !map.map->guides().locked);
+		QCOMPARE(map.map->undoManager().undoStepCount(), steps + 1);
+		QCOMPARE(aids->loadGuidesFrom(path), 0);
+		QCOMPARE(map.map->undoManager().undoStepCount(), steps + 1);
+		QVERIFY(map.map->undoManager().undo());
+		QCOMPARE(int(map.map->guides().list.size()), 1);
+		QVERIFY(map.map->guides().list[0] == mine.list[0]);
+
+		aids->setGuidesLocked(true);
+		QVERIFY(!action->isEnabled());
+		error.clear();
+		QCOMPARE(aids->loadGuidesFrom(path, &error), -1);
+		QVERIFY(!error.isEmpty());
+		QCOMPARE(int(map.map->guides().list.size()), 1);
 	}
 };
 
