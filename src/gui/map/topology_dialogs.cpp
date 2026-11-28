@@ -37,6 +37,7 @@
 #include "core/symbols/symbol.h"
 #include "gui/map/map_editor.h"
 #include "gui/widgets/symbol_widget.h"
+#include "tools/drawing_settings.h"
 
 
 namespace OpenOrienteering {
@@ -419,6 +420,51 @@ ops::RectangleParams GeneralizeBuildingsDialog::rectangleParams() const
 	params.mode = ops::RectangleParams::Mode(mode_combo->currentData().toInt());
 	params.count = count_edit->value();
 	params.area_factor = factor_edit->value() / 100.0;
+	return params;
+}
+
+
+
+JoinLinesDialog::JoinLinesDialog(MapEditorController* editor, QWidget* parent)
+: QDialog(parent)
+{
+	setWindowTitle(tr("Join lines"));
+
+	tolerance_edit = new QDoubleSpinBox();
+	tolerance_edit->setRange(0.0, 100.0);
+	tolerance_edit->setDecimals(2);
+	tolerance_edit->setSingleStep(0.05);
+	tolerance_edit->setSuffix(QStringLiteral(" mm"));
+	tolerance_edit->setValue(ops::JoinParams().tolerance);
+
+	groups_check = new QCheckBox(tr("Also join lines of different symbols of one symbol group"));
+	groups_check->setObjectName(QStringLiteral("groups_check"));
+	auto const has_groups = !editor->getMap()->symbolTree().empty();
+	groups_check->setEnabled(has_groups);
+	groups_check->setChecked(has_groups && autoJoinAcrossGroups());
+	if (!has_groups)
+		groups_check->setToolTip(tr("The map has no symbol groups."));
+
+	auto* form = new QFormLayout();
+	form->addRow(tr("Join ends closer than:"), tolerance_edit);
+	form->addRow(groups_check);
+
+	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+
+	auto* layout = new QVBoxLayout(this);
+	layout->addLayout(form);
+	layout->addWidget(buttons);
+}
+
+JoinLinesDialog::~JoinLinesDialog() = default;
+
+ops::JoinParams JoinLinesDialog::params() const
+{
+	ops::JoinParams params;
+	params.tolerance = tolerance_edit->value();
+	params.across_groups = groups_check->isEnabled() && groups_check->isChecked();
 	return params;
 }
 

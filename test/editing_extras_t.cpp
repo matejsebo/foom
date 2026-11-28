@@ -41,7 +41,10 @@
 #include "core/map_part.h"
 #include "core/map_view.h"
 #include "core/symbol_tools.h"
+#include "core/symbol_tree.h"
 #include "core/objects/object.h"
+#include "core/ops/op.h"
+#include "core/ops/topology.h"
 #include "core/symbols/area_symbol.h"
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/point_symbol.h"
@@ -54,7 +57,9 @@
 #include "gui/widgets/symbol_render_widget.h"
 #include "gui/widgets/symbol_widget.h"
 #include "tools/draw_circle_tool.h"
+#include "tools/draw_path_tool.h"
 #include "tools/draw_rectangle_tool.h"
+#include "tools/drawing_settings.h"
 #include "tools/tool.h"
 #include "undo/undo_manager.h"
 
@@ -356,6 +361,151 @@ private slots:
 		QCOMPARE(map.map->getPart(0)->getNumObjects(), 2);
 		QCOMPARE(map.map->getPart(1)->getNumObjects(), 0);
 		QVERIFY(pane->findChild<QAction*>(QStringLiteral("delete_objects_action")));
+	}
+
+	/** The design notes, "Joining across a symbol group". */
+	void joinAcrossGroups()
+	{
+		setAutoJoinEnabled(false);
+		setAutoJoinAcrossGroups(false);
+		BasicMap map;
+		auto const lineSymbol = [&map](int number) {
+			auto* symbol = new LineSymbol();
+			symbol->setColor(map.black);
+			symbol->setLineWidth(0.3);
+			symbol->setNumberComponent(0, number);
+			map.map->addSymbol(symbol, map.map->getNumSymbols());
+			return symbol;
+		};
+		auto* s101 = map.line;
+		auto* s102 = lineSymbol(102);
+		auto* s103 = lineSymbol(103);
+
+		// (1) Sharing a group.
+		QVERIFY(!symbolsShareGroup(*map.map, s101, s102));
+		auto const paths = addSymbolGroup(*map.map, QStringLiteral("Paths"));
+		auto const tracks = addSymbolGroup(*map.map, QStringLiteral("Tracks"), paths);
+		addToSymbolGroup(*map.map, paths, { s101, s102 });
+		addToSymbolGroup(*map.map, tracks, { s103 });
+		QVERIFY(symbolsShareGroup(*map.map, s101, s102));
+		QVERIFY(symbolsShareGroup(*map.map, s102, s101));
+		QVERIFY(!symbolsShareGroup(*map.map, s101, s103));
+		QVERIFY(symbolsShareGroup(*map.map, s101, s101));
+		QVERIFY(symbolsShareGroup(*map.map, s103, s103));
+
+		// (2) The operation.
+		auto const line = [&map](const Symbol* symbol, const MapCoord& from, const MapCoord& to) {
+			auto* path = new PathObject(symbol);
+			path->addCoordinate(from);
+			path->addCoordinate(to);
+			map.map->addObject(path);
+			return path;
+		};
+		auto* a = line(s101, MapCoord(0.0, 0.0), MapCoord(10.0, 0.0));
+		auto* b = line(s102, MapCoord(10.1, 0.0), MapCoord(20.0, 0.0));
+		auto* c = line(s103, MapCoord(20.1, 0.0), MapCoord(30.0, 0.0));
+		ops::JoinParams params;
+		auto const nothing = ops::joinLines(*map.map, { a, b, c }, params);
+		QVERIFY(nothing.error.isEmpty() && nothing.out.empty() && nothing.consumed.empty());
+		params.across_groups = true;
+		auto const joined = ops::joinLines(*map.map, { a, b, c }, params);
+		QVERIFY2(joined.error.isEmpty(), qPrintable(joined.error));
+		QCOMPARE(int(joined.out.size()), 1);
+		QCOMPARE(int(joined.consumed.size()), 2);
+		QVERIFY(std::find(joined.consumed.begin(), joined.consumed.end(), a) != joined.consumed.end());
+		QVERIFY(std::find(joined.consumed.begin(), joined.consumed.end(), b) != joined.consumed.end());
+		QCOMPARE(joined.out.front()->uuid(), a->uuid());
+		QCOMPARE(joined.out.front()->getSymbol(), static_cast<const Symbol*>(s101));
+		{
+			auto const& coords = joined.out.front()->getRawCoordinateVector();
+			QCOMPARE(int(coords.size()), 3);
+			QVERIFY(nearTo(coords[0], 0.0, 0.0));
+			QVERIFY(nearTo(coords[1], 10.05, 0.0));
+			QVERIFY(nearTo(coords[2], 20.0, 0.0));
+		}
+
+		// (3) The editor's command.
+		Editor editor(map.map);
+		auto* part = map.map->getCurrentPart();
+		auto* groups_action = editor.editor->getAction("auto-join-groups");
+		auto* join_action = editor.editor->getAction("auto-join");
+		QVERIFY(groups_action && join_action);
+		QVERIFY(groups_action->isCheckable() && !groups_action->isChecked());
+		map.map->deleteObject(c);
+		QCOMPARE(part->getNumObjects(), 2);
+		map.map->clearObjectSelection(false);
+		map.map->addObjectToSelection(a, false);
+		map.map->addObjectToSelection(b, true);
+		editor.editor->joinLines(0.25, true);
+		QCOMPARE(part->getNumObjects(), 1);
+		QCOMPARE(part->getObject(0)->getSymbol(), static_cast<const Symbol*>(s101));
+		QVERIFY(map.map->undoManager().undo());
+		QCOMPARE(part->getNumObjects(), 2);
+
+		// (4) While drawing: the line of 102 is entered by numbers.
+		auto const onlyA = [&]() {
+			map.map->clearObjectSelection(true);  // the tools let go of the objects
+			while (part->getNumObjects() > 0)
+				map.map->deleteObject(part->getObject(0));
+			auto* path = new PathObject(s101);
+			path->addCoordinate(MapCoord(0.0, 0.0));
+			path->addCoordinate(MapCoord(10.0, 0.0));
+			map.map->addObject(path);
+			return path;
+		};
+		auto* bar = editor.editor->numericEntryBar();
+		auto const draw = [&]() {
+			editor.editor->getSymbolWidget()->selectSingleSymbol(s102);
+			editor.editor->setTool(new DrawPathTool(editor.editor, nullptr, false, true));
+			bar->setMode(NumericEntryBar::Position);
+			bar->setValues(QStringLiteral("10.1"), QStringLiteral("0"));
+			QVERIFY(bar->accept());
+			bar->setValues(QStringLiteral("20"), QStringLiteral("0"));
+			QVERIFY(bar->accept());
+			QTest::keyClick(editor.map_widget, Qt::Key_Return, Qt::ControlModifier);
+			editor.editor->setTool(nullptr);
+		};
+		join_action->trigger();
+		groups_action->trigger();
+		QVERIFY(autoJoinEnabled() && autoJoinAcrossGroups());
+		onlyA();
+		draw();
+		QCOMPARE(part->getNumObjects(), 1);
+		QCOMPARE(part->getObject(0)->getSymbol(), static_cast<const Symbol*>(s101));
+		QCOMPARE(map.map->getNumSelectedObjects(), 0);  // or its symbol would become the active one
+		QCOMPARE(editor.editor->activeSymbol(), static_cast<Symbol*>(s102));
+		{
+			auto const& coords = part->getObject(0)->getRawCoordinateVector();
+			QVERIFY(nearTo(coords.front(), 0.0, 0.0) || nearTo(coords.front(), 20.0, 0.0));
+			QVERIFY(nearTo(coords.back(), 20.0, 0.0) || nearTo(coords.back(), 0.0, 0.0));
+			QCOMPARE(int(coords.size()), 3);
+		}
+		QVERIFY(map.map->undoManager().undo());
+		QCOMPARE(part->getNumObjects(), 1);
+		QCOMPARE(int(part->getObject(0)->getRawCoordinateVector().size()), 2);
+
+		groups_action->trigger();
+		QVERIFY(!autoJoinAcrossGroups());
+		onlyA();
+		draw();
+		QCOMPARE(part->getNumObjects(), 2);
+		QCOMPARE(part->getObject(1)->getSymbol(), static_cast<const Symbol*>(s102));
+
+		groups_action->trigger();
+		auto* only = onlyA();
+		auto* e = new PathObject(s102);
+		e->addCoordinate(MapCoord(10.0, 0.2));
+		e->addCoordinate(MapCoord(10.0, 10.0));
+		map.map->addObject(e);
+		draw();
+		QCOMPARE(part->getNumObjects(), 2);
+		QCOMPARE(int(only->getRawCoordinateVector().size()), 2);
+		QCOMPARE(int(e->getRawCoordinateVector().size()), 3);
+		QCOMPARE(e->getSymbol(), static_cast<const Symbol*>(s102));
+
+		join_action->trigger();
+		groups_action->trigger();
+		QVERIFY(!autoJoinEnabled() && !autoJoinAcrossGroups());
 	}
 };
 

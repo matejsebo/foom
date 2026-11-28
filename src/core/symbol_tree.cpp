@@ -144,4 +144,21 @@ QStringList symbolGroupNumbers(const Map& map, int group, bool with_children)
 }
 
 
+bool symbolsShareGroup(const Map& map, const Symbol* a, const Symbol* b)
+{
+	if (a == b)
+		return true;
+	if (!a || !b)
+		return false;
+	auto const number_a = a->getNumberAsString();
+	auto const number_b = b->getNumberAsString();
+	for (auto const& group : map.symbolTree())
+	{
+		if (group.numbers.contains(number_a) && group.numbers.contains(number_b))
+			return true;
+	}
+	return false;
+}
+
+
 }  // namespace OpenOrienteering

@@ -43,6 +43,10 @@ void setAutoJoinEnabled(bool enabled);
 /** How near the ends must be, in mm on paper: Editor/auto_join_tolerance_mm, 0.25 by default. */
 double autoJoinToleranceMm();
 
+/** Whether lines of the symbols of one symbol group join too: the setting Editor/auto_join_scope is "group"; "symbol" by default. */
+bool autoJoinAcrossGroups();
+void setAutoJoinAcrossGroups(bool enabled);
+
 
 }  // namespace OpenOrienteering
 

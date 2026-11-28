@@ -1405,6 +1405,8 @@ void MapEditorController::createActions()
 	}
 	auto_join_act = newCheckAction("auto-join", tr("Join while drawing"), this, SLOT(autoJoinToggled(bool)));  // foom
 	auto_join_act->setChecked(autoJoinEnabled());
+	auto_join_groups_act = newCheckAction("auto-join-groups", tr("Join across symbol groups"), this, SLOT(autoJoinGroupsToggled(bool)), nullptr, tr("Joining while drawing and Join lines also take lines of the other symbols of a symbol group."));  // foom
+	auto_join_groups_act->setChecked(autoJoinAcrossGroups());
 	draw_freehand_act = newToolAction("drawfreehand", tr("Draw free-handedly"), this, SLOT(drawFreehandClicked()), "draw-freehand.png", QString{}, "toolbars.html#tool_draw_freehand"); // TODO: documentation
 	draw_fill_act = newToolAction("drawfill", tr("Fill bounded areas"), this, SLOT(drawFillClicked()), "tool-fill.png", QString{}, "toolbars.html#tool_draw_fill"); // TODO: documentation
 	draw_text_act = newToolAction("drawtext", tr("Write text"), this, SLOT(drawTextClicked()), "draw-text.png", QString{}, "toolbars.html#tool_draw_text");
@@ -1896,6 +1898,7 @@ void MapEditorController::createMenuAndToolbars()
 			smoothing_menu->addAction(action);
 	}
 	tools_menu->addAction(auto_join_act);  // foom
+	tools_menu->addAction(auto_join_groups_act);  // foom
 	tools_menu->addAction(draw_freehand_act);
 	tools_menu->addAction(draw_fill_act);
 	tools_menu->addAction(draw_text_act);
@@ -4129,6 +4132,12 @@ void MapEditorController::autoJoinToggled(bool checked)
 	setAutoJoinEnabled(checked);
 }
 
+// foom: the design notes, "Joining across a symbol group"
+void MapEditorController::autoJoinGroupsToggled(bool checked)
+{
+	setAutoJoinAcrossGroups(checked);
+}
+
 // foom: the design notes, "Open rectangles"
 bool MapEditorController::leavesRectanglesOpen() const
 {
@@ -4902,20 +4911,27 @@ void MapEditorController::lassoClicked()
 // foom
 void MapEditorController::joinLinesClicked()
 {
-	bool ok = false;
-	auto const tolerance = QInputDialog::getDouble(window, tr("Join lines"), tr("Join ends closer than:"), ops::JoinParams().tolerance, 0.0, 100.0, 2, &ok);
-	if (ok)
-		joinLines(tolerance);
+	JoinLinesDialog dialog(this, window);
+	if (dialog.exec() == QDialog::Accepted)
+		joinLines(dialog.params().tolerance, dialog.params().across_groups);
 }
 
 // foom
-void MapEditorController::joinLines(double tolerance)
+void MapEditorController::joinLines(double tolerance, bool across_groups)
 {
-	// the design notes, "Topology commands".
-	auto const& selection = map->selectedObjects();
-	std::vector<const Object*> in(begin(selection), end(selection));
+	// the design notes, "Topology commands" and "Joining across a symbol group".
+	// The first line of a chain gives it its symbol, so the lines are taken
+	// in the order of the part, which the selection does not keep.
+	std::vector<const Object*> in;
+	auto const* part = map->getCurrentPart();
+	for (int i = 0; i < part->getNumObjects(); ++i)
+	{
+		if (map->isObjectSelected(part->getObject(i)))
+			in.push_back(part->getObject(i));
+	}
 	ops::JoinParams params;
 	params.tolerance = tolerance;
+	params.across_groups = across_groups;
 	applyOpResult(ops::joinLines(*map, in, params));
 }
 

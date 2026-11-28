@@ -21,6 +21,7 @@
 #include "drawing_settings.h"
 
 #include <QtGlobal>
+#include <QLatin1String>
 #include <QSettings>
 #include <QString>
 #include <QVariant>
@@ -66,6 +67,16 @@ void setAutoJoinEnabled(bool enabled)
 double autoJoinToleranceMm()
 {
 	return QSettings().value(QStringLiteral("Editor/auto_join_tolerance_mm"), 0.25).toDouble();
+}
+
+bool autoJoinAcrossGroups()
+{
+	return QSettings().value(QStringLiteral("Editor/auto_join_scope")).toString() == QLatin1String("group");
+}
+
+void setAutoJoinAcrossGroups(bool enabled)
+{
+	QSettings().setValue(QStringLiteral("Editor/auto_join_scope"), enabled ? QStringLiteral("group") : QStringLiteral("symbol"));
 }
 
 

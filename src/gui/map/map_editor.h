@@ -659,6 +659,8 @@ public slots:
 	void freehandSmoothingChosen();
 	/** foom: Switches joining while drawing on or off (auto-join). */
 	void autoJoinToggled(bool checked);
+	/** foom: Whether joining takes lines of the symbols of one symbol group (auto-join-groups). */
+	void autoJoinGroupsToggled(bool checked);
 	/** foom: Whether the rectangle tool leaves its rectangles open (draw-rectangle-open). */
 	bool leavesRectanglesOpen() const;
 	/** Activates the draw freehand tool. */
@@ -922,8 +924,8 @@ public slots:
 	void setVertexType(ops::VertexType type, bool keep_ends);
 	/** foom: Asks for the tolerance, then joins the selected lines. */
 	void joinLinesClicked();
-	/** foom: Joins the selected open lines of one symbol whose ends meet within the tolerance (mm). */
-	void joinLines(double tolerance);
+	/** foom: Joins the selected open lines of one symbol, or of the symbols of one symbol group, whose ends meet within the tolerance (mm). */
+	void joinLines(double tolerance, bool across_groups = false);
 	/** foom: Asks for the scope, then closes open area outlines. */
 	void closeAreasClicked();
 	/** foom: Closes the open area outlines in the scope (a TopologyScope value). */
@@ -1534,6 +1536,7 @@ private:
 	QAction* draw_sized_shape_act = {};  // foom
 	QAction* freehand_smoothing_acts[4] = {};  // foom
 	QAction* auto_join_act = {};  // foom
+	QAction* auto_join_groups_act = {};  // foom
 	DistributePointsTool::Settings points_along_settings;  // foom: kept for the session
 	ops::SizedShapeParams sized_shape_params;  // foom: kept for the session
 	double stairway_tread_mm = 0.5;  // foom: kept for the session
