@@ -1595,33 +1595,33 @@ void MapEditorController::createActions()
 	
 	import_act = newAction("import", tr("Import..."), this, SLOT(importClicked()), nullptr, QString{}, "file_menu.html");
 #ifdef MAPPER_USE_GDAL
-	import_geodata_act = newAction("import-geodata", tr("Import geodata..."), this, SLOT(importGeodataClicked()), nullptr, QString{}, "file_menu.html");  // foom
+	import_geodata_act = newAction("import-geodata", tr("Import geodata..."), this, SLOT(importGeodataClicked()), nullptr, QString{}, "import_geodata.html");  // foom
 #endif
-	import_points_act = newAction("import-points", tr("Import points..."), this, SLOT(importPointsClicked()), nullptr, QString{}, "file_menu.html");  // foom
+	import_points_act = newAction("import-points", tr("Import points..."), this, SLOT(importPointsClicked()), nullptr, QString{}, "import_points.html");  // foom
 	// foom: the design notes, "Layout part commands"
-	layout_create_act = newAction("layout-create", tr("Create layout part"), this, SLOT(createLayoutClicked()), nullptr, QString{}, "map_menu.html");
-	layout_hide_act = newCheckAction("layout-hide", tr("Hide layout"), this, SLOT(hideLayoutClicked(bool)), nullptr, QString{}, "view_menu.html");
-	to_layout_act = newAction("to-layout", tr("Move to layout"), this, SLOT(moveToLayoutClicked()), nullptr, tr("Moves the selected objects to the layout part."), "edit_menu.html");
-	to_map_act = newAction("to-map", tr("Move to map"), this, SLOT(moveToMapClicked()), nullptr, tr("Moves the selected objects of the layout part to the map."), "edit_menu.html");
-	layout_save_act = newAction("layout-save", tr("Save layout..."), this, SLOT(saveLayoutClicked()), nullptr, QString{}, "file_menu.html");
+	layout_create_act = newAction("layout-create", tr("Create layout part"), this, SLOT(createLayoutClicked()), nullptr, QString{}, "layout_part.html");
+	layout_hide_act = newCheckAction("layout-hide", tr("Hide layout"), this, SLOT(hideLayoutClicked(bool)), nullptr, QString{}, "layout_part.html");
+	to_layout_act = newAction("to-layout", tr("Move to layout"), this, SLOT(moveToLayoutClicked()), nullptr, tr("Moves the selected objects to the layout part."), "layout_part.html");
+	to_map_act = newAction("to-map", tr("Move to map"), this, SLOT(moveToMapClicked()), nullptr, tr("Moves the selected objects of the layout part to the map."), "layout_part.html");
+	layout_save_act = newAction("layout-save", tr("Save layout..."), this, SLOT(saveLayoutClicked()), nullptr, QString{}, "layout_part.html");
 	// foom: the design notes, "Merge changes from file"
-	field_copy_create_act = newAction("field-copy-create", tr("Create field copy..."), this, SLOT(fieldCopyCreateClicked()), nullptr, QString{}, "file_menu.html");
-	merge_from_file_act = newAction("merge-from-file", tr("Merge changes..."), this, SLOT(mergeFromFileClicked()), nullptr, QString{}, "file_menu.html");
-	field_copy_close_act = newAction("field-copy-close", tr("Close field copy..."), this, SLOT(fieldCopyCloseClicked()), nullptr, QString{}, "file_menu.html");
+	field_copy_create_act = newAction("field-copy-create", tr("Create field copy..."), this, SLOT(fieldCopyCreateClicked()), nullptr, QString{}, "field_copies.html");
+	merge_from_file_act = newAction("merge-from-file", tr("Merge changes..."), this, SLOT(mergeFromFileClicked()), nullptr, QString{}, "field_copies.html");
+	field_copy_close_act = newAction("field-copy-close", tr("Close field copy..."), this, SLOT(fieldCopyCloseClicked()), nullptr, QString{}, "field_copies.html");
 	// foom: the design notes, "Private symbols"
-	to_graphic_act = newAction("to-graphic", tr("Convert to graphic"), this, SLOT(convertToGraphicClicked()), nullptr, tr("Gives the selected objects their own copies of their symbols."), "edit_menu.html");
-	object_style_act = newAction("object-style", tr("Object style..."), this, SLOT(objectStyleClicked()), nullptr, tr("Edits the style of the selected graphic objects."), "edit_menu.html");
+	to_graphic_act = newAction("to-graphic", tr("Convert to graphic"), this, SLOT(convertToGraphicClicked()), nullptr, tr("Gives the selected objects their own copies of their symbols."), "layout_part.html");
+	object_style_act = newAction("object-style", tr("Object style..."), this, SLOT(objectStyleClicked()), nullptr, tr("Edits the style of the selected graphic objects."), "layout_part.html");
 	// foom: the design notes, "Image object"
-	image_add_act = newAction("image-add", tr("Add image..."), this, SLOT(addImageClicked()), nullptr, tr("Adds a PNG or JPEG image to the map."), "map_menu.html");
-	image_embed_act = newAction("image-embed", tr("Embed image"), this, SLOT(embedImageClicked()), nullptr, tr("Stores the selected linked images in the map file."), "map_menu.html");
-	image_properties_act = newAction("image-properties", tr("Image properties..."), this, SLOT(imagePropertiesClicked()), nullptr, tr("Sets the opacity and the position of the selected images."), "map_menu.html");
-	image_clip_act = newAction("image-clip", tr("Clip image"), this, SLOT(imageClipClicked()), nullptr, tr("Clips the selected images to the outline of the selected areas."), "map_menu.html");
-	image_unclip_act = newAction("image-unclip", tr("Remove image clipping"), this, SLOT(imageUnclipClicked()), nullptr, tr("Shows the selected images whole again."), "map_menu.html");
-	gradient_act = newAction("gradient-create", tr("Gradient fill..."), this, SLOT(gradientClicked()), nullptr, tr("Fills the selected areas with a colour gradient image."), "map_menu.html");
+	image_add_act = newAction("image-add", tr("Add image..."), this, SLOT(addImageClicked()), nullptr, tr("Adds a PNG or JPEG image to the map."), "image_objects.html");
+	image_embed_act = newAction("image-embed", tr("Embed image"), this, SLOT(embedImageClicked()), nullptr, tr("Stores the selected linked images in the map file."), "image_objects.html");
+	image_properties_act = newAction("image-properties", tr("Image properties..."), this, SLOT(imagePropertiesClicked()), nullptr, tr("Sets the opacity and the position of the selected images."), "image_objects.html");
+	image_clip_act = newAction("image-clip", tr("Clip image"), this, SLOT(imageClipClicked()), nullptr, tr("Clips the selected images to the outline of the selected areas."), "image_objects.html");
+	image_unclip_act = newAction("image-unclip", tr("Remove image clipping"), this, SLOT(imageUnclipClicked()), nullptr, tr("Shows the selected images whole again."), "image_objects.html");
+	gradient_act = newAction("gradient-create", tr("Gradient fill..."), this, SLOT(gradientClicked()), nullptr, tr("Fills the selected areas with a colour gradient image."), "image_objects.html");
 	// foom: the design notes, "Generators"
-	gen_scale_bar_act = newAction("gen-scale-bar", tr("Scale bar..."), this, SLOT(generateScaleBarClicked()), nullptr, QString{}, "map_menu.html");
-	gen_north_lines_act = newAction("gen-north-lines", tr("North lines..."), this, SLOT(generateNorthLinesClicked()), nullptr, QString{}, "map_menu.html");
-	gen_legend_act = newAction("gen-legend", tr("Legend..."), this, SLOT(generateLegendClicked()), nullptr, QString{}, "map_menu.html");
+	gen_scale_bar_act = newAction("gen-scale-bar", tr("Scale bar..."), this, SLOT(generateScaleBarClicked()), nullptr, QString{}, "generators.html");
+	gen_north_lines_act = newAction("gen-north-lines", tr("North lines..."), this, SLOT(generateNorthLinesClicked()), nullptr, QString{}, "generators.html");
+	gen_legend_act = newAction("gen-legend", tr("Legend..."), this, SLOT(generateLegendClicked()), nullptr, QString{}, "generators.html");
 	{
 		const std::pair<const char*, QString> more_generators[] = {
 			{ "gen-north-arrow", tr("North arrow...") },
@@ -1633,13 +1633,13 @@ void MapEditorController::createActions()
 		};
 		for (auto const& generator : more_generators)
 		{
-			auto* action = newAction(generator.first, generator.second, this, SLOT(generateClicked()), nullptr, QString{}, "map_menu.html");
+			auto* action = newAction(generator.first, generator.second, this, SLOT(generateClicked()), nullptr, QString{}, "generators.html");
 			action->setData(QString::fromLatin1(generator.first));
 			more_generator_acts.push_back(action);
 		}
 	}
-	regenerate_act = newAction("regenerate", tr("Regenerate"), this, SLOT(regenerateClicked()), nullptr, tr("Rebuilds the selected generated groups from their parameters."), "map_menu.html");
-	layout_import_act = newAction("layout-import", tr("Import layout..."), this, SLOT(importLayoutClicked()), nullptr, QString{}, "file_menu.html");
+	regenerate_act = newAction("regenerate", tr("Regenerate"), this, SLOT(regenerateClicked()), nullptr, tr("Rebuilds the selected generated groups from their parameters."), "generators.html");
+	layout_import_act = newAction("layout-import", tr("Import layout..."), this, SLOT(importLayoutClicked()), nullptr, QString{}, "layout_part.html");
 	
 	map_coordinates_act = new QAction(tr("Map coordinates"), this);
 	map_coordinates_act->setCheckable(true);
