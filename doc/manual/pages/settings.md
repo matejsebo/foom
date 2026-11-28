@@ -75,3 +75,7 @@ This controls the radius of the helper cross which is shown when using the recta
 
 When this is checked, the helper cross adapts to the selected symbol: for each direction, two lines are drawn which show the radius of the used (line) symbol. This allows for better judgment of the result while drawing, but leads to more cluttering on the screen.
 
+### Shortcuts and Backup pages
+
+These pages, and the choices which FOOM adds to the Editor page, are described in
+[Shortcuts and settings additions](shortcuts.md).
