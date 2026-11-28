@@ -21,6 +21,7 @@
 #include "course_steps.h"
 
 #include <initializer_list>
+#include <memory>
 
 #include <Qt>
 #include <QByteArray>
@@ -36,9 +37,12 @@
 
 #include "job.h"
 #include "core/map.h"
+#include "course/course_compare.h"
 #include "course/course_data.h"
 #include "course/course_description_sheet.h"
 #include "course/course_report_print.h"
+#include "fileformats/file_format_registry.h"
+#include "fileformats/file_import_export.h"
 
 
 namespace OpenOrienteering {
@@ -49,6 +53,7 @@ namespace {
 
 const QLatin1String descriptions_step("export-course-descriptions");
 const QLatin1String report_step("course-report");
+const QLatin1String compare_step("compare-courses");
 
 /// The parameters of a step, read with the messages of the runner.
 class Args
@@ -254,13 +259,62 @@ StepResult courseReport(Map& map, const QString& map_path, const Job& job, const
 	return result;
 }
 
+// The design notes, "Compare files"
+double compareTolerance(const Args& a)
+{
+	if (!a.has("tolerance"))
+		return CourseComparisonOptions().tolerance_mm;
+	auto const tolerance = a.number("tolerance");
+	if (tolerance < 0.0)
+		a.fail(QLatin1String("parameter \"tolerance\" must not be negative"));
+	return tolerance;
+}
+
+StepResult compareCoursesStep(Map& map, const QString& map_path, const Job& job, const Step& step)
+{
+	Args a(step);
+	auto const path = job.resolvePath(a.requireString("path"));
+	Map other;
+	auto importer = FileFormats.makeImporter(path, other, nullptr);
+	if (!importer || !importer->doImport())
+		return failure(QString::fromLatin1("cannot open \"%1\"").arg(path));
+	
+	CourseComparisonOptions options;
+	options.first_name = map_path.isEmpty() ? QStringLiteral("map") : QFileInfo(map_path).fileName();
+	options.second_name = QFileInfo(path).fileName();
+	if (options.first_name == options.second_name)
+	{
+		options.first_name = map_path;
+		options.second_name = path;
+	}
+	options.tolerance_mm = compareTolerance(a);
+	auto const comparison = compareCourses(map, other, options);
+	StepResult result;
+	if (a.has("out"))
+	{
+		auto const out = job.resolvePath(a.requireString("out"));
+		QSaveFile file(out);
+		auto const bytes = courseComparisonText(comparison, options).toUtf8();
+		if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+			return failure(QString::fromLatin1("cannot write \"%1\"").arg(out));
+		result.details.insert(QLatin1String("out"), out);
+	}
+	result.details.insert(QLatin1String("differences"), int(comparison.differences.size()));
+	result.details.insert(QLatin1String("objects"), comparison.count(CourseDifference::Objects));
+	result.details.insert(QLatin1String("courses"), comparison.count(CourseDifference::Courses));
+	result.details.insert(QLatin1String("classes"), comparison.count(CourseDifference::Classes));
+	result.details.insert(QLatin1String("overrides"), comparison.count(CourseDifference::Overrides));
+	result.details.insert(QLatin1String("options"), comparison.count(CourseDifference::Options));
+	return result;
+}
+
 }  // namespace
 
 
 
 bool isCourseStep(const QString& name)
 {
-	return name == descriptions_step || name == report_step;
+	return name == descriptions_step || name == report_step || name == compare_step;
 }
 
 
@@ -279,6 +333,14 @@ void validateCourseStep(const Step& step, bool map_open)
 		a.checkKnown({ "out", "check", "statistics", "title", "date", "hide_single_legs", "header" });
 		reportOptions(a);
 	}
+	else if (step.name == compare_step)
+	{
+		a.checkKnown({ "path", "out", "tolerance" });
+		a.requireString("path");
+		if (a.has("out"))
+			a.requireString("out");
+		compareTolerance(a);
+	}
 }
 
 
@@ -288,6 +350,8 @@ StepResult runCourseStep(Map& map, const QString& map_path, const Job& job, cons
 		return exportDescriptions(map, job, step);
 	if (step.name == report_step)
 		return courseReport(map, map_path, job, step);
+	if (step.name == compare_step)
+		return compareCoursesStep(map, map_path, job, step);
 	return failure(QString::fromLatin1("unknown step \"%1\"").arg(step.name));
 }
 

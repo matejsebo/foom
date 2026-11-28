@@ -215,6 +215,8 @@
 #include "gui/map/route_settings_dialog.h"  // foom
 #include "gui/map/course_report_dialog.h"  // foom
 #include "gui/map/course_descriptions_dialog.h"  // foom
+#include "gui/map/course_compare_dialog.h"  // foom
+#include "course/course_compare.h"  // foom
 #include "gui/map/course_statistics_dialog.h"  // foom
 #include "check/issue.h"
 #include "check/legibility.h"
@@ -1546,6 +1548,7 @@ void MapEditorController::createActions()
 	// foom: the design notes, "Statistics and the consistency check"
 	course_statistics_act = newAction("course-statistics", tr("Statistics..."), this, SLOT(courseStatisticsClicked()), nullptr, tr("Show the statistics of the courses, their legs and the event."));
 	course_report_act = newAction("course-report", tr("Print report..."), this, SLOT(courseReportClicked()), "print.png", tr("Show the consistency check and the statistics of the courses as a report which can be printed and saved."));  // foom
+	course_compare_act = newAction("course-compare", tr("Compare with file..."), this, SLOT(courseCompareClicked()), nullptr, tr("List what the course objects, the courses and the classes of this map and of another file have differently."));  // foom
 	course_descriptions_act = newAction("course-descriptions", tr("Print control descriptions..."), this, SLOT(courseDescriptionsClicked()), "print.png", tr("Print the control descriptions of the courses alone, in symbols or in text, or save them as a PDF file."));  // foom
 	course_check_act = newAction("course-check", tr("Consistency check"), this, SLOT(runCourseCheck()), nullptr, tr("Check the courses, the controls and their descriptions, and list what is found in the issues window."));
 	// foom: the design notes, "Interchange: IOF XML, GPX and KML"
@@ -2102,6 +2105,7 @@ void MapEditorController::createMenuAndToolbars()
 	courses_menu->addAction(course_statistics_act);
 	courses_menu->addAction(course_check_act);
 	courses_menu->addAction(course_report_act);  // foom
+	courses_menu->addAction(course_compare_act);  // foom
 	courses_menu->addSeparator();
 	courses_menu->addAction(course_export_iof_act);
 	courses_menu->addAction(course_export_iof2_act);  // foom
@@ -6074,6 +6078,34 @@ void MapEditorController::courseReportClicked()
 	dialog.exec();
 }
 
+// foom: the design notes, "Compare files"
+void MapEditorController::courseCompareClicked()
+{
+	auto const title = tr("Compare course files");
+	auto const filter = QString(tr("Map files (*.foom *.omap *.xmap *.ocd)") + QLatin1String(";;") + tr("All files (*.*)"));
+	auto const path = QFileDialog::getOpenFileName(window, title, QFileInfo(window->currentPath()).path(), filter);
+	if (path.isEmpty())
+		return;
+	Map other;
+	auto importer = FileFormats.makeImporter(path, other, nullptr);
+	if (!importer || !importer->doImport())
+	{
+		QMessageBox::warning(window, title, tr("The file cannot be opened."));
+		return;
+	}
+	CourseComparisonOptions options;
+	options.first_name = QFileInfo(window->currentPath()).fileName();
+	options.second_name = QFileInfo(path).fileName();
+	if (options.first_name.isEmpty())
+		options.first_name = tr("this map");
+	if (options.first_name == options.second_name)
+	{
+		options.first_name = window->currentPath();
+		options.second_name = path;
+	}
+	CourseCompareDialog dialog(courseComparisonText(compareCourses(*map, other, options), options), window);
+	dialog.exec();
+}
 // foom: the design notes, "A sheet of control descriptions"
 void MapEditorController::courseDescriptionsClicked()
 {
