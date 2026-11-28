@@ -30,6 +30,7 @@
 #include <QDateTime>
 #include <QDateTimeEdit>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QHash>
 #include <QIODevice>
@@ -39,6 +40,7 @@
 #include <QPointF>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSettings>
 #include <QString>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -81,8 +83,13 @@
 #include "tools/draw_path_tool.h"
 #include "tools/draw_rectangle_tool.h"
 #include "tools/drawing_settings.h"
+#include "templates/template_image.h"
 #include "tools/tool.h"
 #include "undo/undo_manager.h"
+
+#ifdef MAPPER_TEST_GDAL
+#  include "gdal/gdal_settings_page.h"
+#endif
 
 using namespace OpenOrienteering;
 
@@ -779,6 +786,35 @@ private slots:
 		QCOMPARE(split[3].to, 12.0);
 		QCOMPARE(split[4].from, 12.0);
 		QCOMPARE(table->currentRow(), 2);
+	}
+
+	/** The design notes, "Embedded raster templates": the field of the settings dialog. */
+	void embedLimitSetting()
+	{
+#ifdef MAPPER_TEST_GDAL
+		auto const key = QStringLiteral("Templates/embed_limit_mb");
+		QSettings().remove(key);
+		{
+			GdalSettingsPage page;
+			auto* field = page.findChild<QDoubleSpinBox*>(QStringLiteral("embed_limit_mb"));
+			QVERIFY(field);
+			QCOMPARE(field->value(), 2.0);
+			QCOMPARE(TemplateImage::embedLimitBytes(), qint64(2) * 1024 * 1024);
+			field->setValue(7.5);
+			page.apply();
+		}
+		QCOMPARE(QSettings().value(key).toDouble(), 7.5);
+		QCOMPARE(TemplateImage::embedLimitBytes(), qint64(7.5 * 1024 * 1024));
+		{
+			GdalSettingsPage page;
+			auto* field = page.findChild<QDoubleSpinBox*>(QStringLiteral("embed_limit_mb"));
+			QVERIFY(field);
+			QCOMPARE(field->value(), 7.5);
+		}
+		QSettings().remove(key);
+#else
+		QSKIP("The field is on the page of the GDAL settings.");
+#endif
 	}
 };
 
