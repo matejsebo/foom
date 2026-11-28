@@ -29,6 +29,9 @@
 
 #include <QtGlobal>
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QLatin1Char>
+#include <QLocale>
 #include <QRectF>
 #include <QString>
 #include <QUuid>
@@ -443,6 +446,31 @@ bool assignSymbol(Map& map, const Issue& issue, const Symbol* symbol)
 		result.consumed.push_back(object);
 	}
 	return applyInPart(map, part_index, std::move(result));
+}
+
+
+QString MapSizeReport::text() const
+{
+	auto const contents = QCoreApplication::translate("OpenOrienteering::MapCheck", "%1 objects, %2 symbols, %3 colors, %4 templates.")
+	                      .arg(QLocale().toString(objects), QLocale().toString(symbols), QLocale().toString(colors), QLocale().toString(templates));
+	auto const file = file_bytes < 0
+	                  ? QCoreApplication::translate("OpenOrienteering::MapCheck", "The map has no file yet.")
+	                  : QCoreApplication::translate("OpenOrienteering::MapCheck", "File: %1 bytes.").arg(QLocale().toString(file_bytes));
+	return file + QLatin1Char(' ') + contents;
+}
+
+MapSizeReport mapSizeReport(const Map& map, const QString& path)
+{
+	MapSizeReport report;
+	QFileInfo const info(path);
+	if (!path.isEmpty() && info.isFile())
+		report.file_bytes = info.size();
+	for (int p = 0; p < map.getNumParts(); ++p)
+		report.objects += map.getPart(std::size_t(p))->getNumObjects();
+	report.symbols = map.getNumPublicSymbols();
+	report.colors = map.getNumColors();
+	report.templates = map.getNumTemplates();
+	return report;
 }
 
 

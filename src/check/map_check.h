@@ -23,6 +23,7 @@
 
 #include <vector>
 
+#include <QtGlobal>
 #include <QString>
 
 #include "check/issue.h"
@@ -90,6 +91,27 @@ std::vector<const Symbol*> assignableSymbols(const Map& map, const Issue& issue)
  * assignableSymbols(), or the objects are gone.
  */
 bool assignSymbol(Map& map, const Issue& issue, const Symbol* symbol);
+
+
+/**
+ * What the map check says of the map's size: its file and what the map holds.
+ *
+ * See the design notes, "The size report".
+ */
+struct MapSizeReport
+{
+	qint64 file_bytes = -1;  ///< The size of the map's file; -1 when there is no file.
+	int objects = 0;         ///< The objects of all parts.
+	int symbols = 0;
+	int colors = 0;
+	int templates = 0;
+
+	/** The report as one line of text. */
+	QString text() const;
+};
+
+/** The size report of the map and its file; path is empty for a map without a file. */
+MapSizeReport mapSizeReport(const Map& map, const QString& path);
 
 
 }  // namespace OpenOrienteering

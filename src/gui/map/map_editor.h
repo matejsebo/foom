@@ -1092,8 +1092,10 @@ public slots:
 	void elevationEmbedClicked();
 	/** foom: Asks, then removes the embedded grid (dem-remove-embedded). */
 	void elevationRemoveEmbeddedClicked();
-	/** foom: Runs the map check and shows the issues; returns their number. */
+	/** foom: Runs the map check and shows the issues, and the size report in the status bar; returns the number of issues. */
 	int runMapCheck();
+	/** foom: The size report of the map check, of the map and its file as it was last saved. */
+	QString mapSizeText() const;
 	/** foom: Asks for the legibility parameters, then runs the scan. */
 	void checkLegibilityClicked();
 	/** foom: Runs the legibility scan and shows the issues; returns their number. */

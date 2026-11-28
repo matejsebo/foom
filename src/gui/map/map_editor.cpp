@@ -5746,7 +5746,15 @@ int MapEditorController::runMapCheck()
 	// the design notes, "Map check".
 	last_check = [this]() { return checkMap(*map); };
 	checkAgain();
+	if (window)
+		window->showStatusBarMessage(mapSizeText(), 10000);
 	return int(issue_model->issues().size());
+}
+
+// foom: the design notes, "The size report"
+QString MapEditorController::mapSizeText() const
+{
+	return mapSizeReport(*map, window ? window->currentPath() : QString{}).text();
 }
 
 // foom

@@ -32,8 +32,10 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QIODevice>
+#include <QLocale>
 #include <QMetaObject>
 #include <QObject>
 #include <QPoint>
@@ -48,6 +50,7 @@
 #include <QVariant>
 
 #include "global.h"
+#include "check/map_check.h"
 #include "core/georeferencing.h"
 #include "core/guides.h"
 #include "core/map.h"
@@ -815,6 +818,45 @@ private slots:
 #else
 		QSKIP("The field is on the page of the GDAL settings.");
 #endif
+	}
+
+	/** The design notes, "The size report". */
+	void mapSizeReport()
+	{
+		BasicMap map;
+		auto* second = new MapPart(QStringLiteral("second"), map.map);
+		map.map->addPart(second, 1);
+		map.map->getPart(0)->addObject(straightLine(map.line, 0.0));
+		map.map->getPart(0)->addObject(triangle(map.area, 10.0));
+		second->addObject(straightLine(map.line, 20.0));
+
+		auto const unsaved = OpenOrienteering::mapSizeReport(*map.map, QString{});
+		QCOMPARE(unsaved.file_bytes, qint64(-1));
+		QCOMPARE(unsaved.objects, 3);
+		QCOMPARE(unsaved.symbols, 3);
+		QCOMPARE(unsaved.colors, 1);
+		QCOMPARE(unsaved.templates, 0);
+		QVERIFY2(unsaved.text().startsWith(QLatin1String("The map has no file yet.")), qPrintable(unsaved.text()));
+		QVERIFY(unsaved.text().contains(QLatin1String("3 objects")));
+
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const path = QDir(dir.path()).filePath(QStringLiteral("size.omap"));
+		auto const* format = FileFormats.findFormat("XML");
+		QVERIFY(format);
+		{
+			auto exporter = format->makeExporter(path, map.map, nullptr);
+			QVERIFY(exporter && exporter->doExport());
+		}
+		auto const saved = OpenOrienteering::mapSizeReport(*map.map, path);
+		QVERIFY(saved.file_bytes > 0);
+		QCOMPARE(saved.file_bytes, QFileInfo(path).size());
+		QVERIFY2(saved.text().contains(QLocale().toString(saved.file_bytes)), qPrintable(saved.text()));
+		QVERIFY(saved.text().startsWith(QLatin1String("File: ")));
+
+		Editor editor(map.map);
+		QVERIFY(editor.editor->mapSizeText().startsWith(QLatin1String("The map has no file yet.")));
+		QVERIFY(editor.editor->runMapCheck() >= 0);
 	}
 };
 
