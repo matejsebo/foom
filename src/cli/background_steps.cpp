@@ -316,8 +316,11 @@ StepResult addTemplate(Map& map, const Job& job, const Args& a, const QString& c
 StepResult removeTemplate(Map& map, const Job& job, const Args& a)
 {
 	auto const v = a.value("template");
-	auto const selectors = v.isArray() ? v.toArray() : QJsonArray{ v };
+	auto const selectors = a.has("all") ? QJsonArray{} : v.isArray() ? v.toArray() : QJsonArray{ v };
 	std::vector<Template*> found;
+	// With "all", every template of the map; none is no failure.
+	for (int i = 0; a.has("all") && i < map.getNumTemplates(); ++i)
+		found.push_back(map.getTemplate(i));
 	for (auto const& selector : selectors)
 	{
 		auto const index = findTemplate(map, job, selector);
@@ -617,11 +620,17 @@ void validateBackgroundStep(const Step& step, bool map_open)
 	}
 	else if (name == remove_template_step)
 	{
-		a.known({ "template" });
-		if (!a.has("template"))
-			a.fail(QLatin1String("needs \"template\""));
+		a.known({ "template", "all" });
+		if (a.has("template") == a.has("all"))
+			a.fail(QLatin1String("needs one of \"template\" and \"all\": true"));
+		if (a.has("all") && !a.boolean("all", false))
+			a.fail(QLatin1String("\"all\" must be true"));
 		auto const v = a.value("template");
-		if (v.isArray())
+		if (a.has("all"))
+		{
+			// every template
+		}
+		else if (v.isArray())
 		{
 			if (v.toArray().isEmpty())
 				a.fail(QLatin1String("\"template\" must not be an empty list"));

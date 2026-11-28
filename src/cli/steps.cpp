@@ -57,6 +57,7 @@
 #include "background_steps.h"  // foom
 #include "course_steps.h"  // foom
 #include "generator_steps.h"  // foom
+#include "symbol_steps.h"  // foom
 #include "mapper_config.h"
 #include "check/issue.h"  // foom
 #include "check/legibility.h"  // foom
@@ -93,6 +94,7 @@
 #include "fileformats/file_format.h"
 #include "fileformats/file_format_registry.h"
 #include "fileformats/file_import_export.h"
+#include "fileformats/map_export.h"  // foom
 #include "sync/field_copy.h"
 #include "sync/merge.h"
 #include "templates/template.h"  // foom
@@ -404,9 +406,11 @@ QJsonObject parseRefPoint(const Params& p)
 
 struct ExportExtent
 {
-	enum Kind { PrintArea, DrawnMap, Box, Named };
+	enum Kind { PrintArea, DrawnMap, Box, Named, Projected };  // foom: Projected
 	Kind kind = PrintArea;
 	QRectF box;
+	QPointF top_left;      ///< foom: for Projected, the upper left corner (east, north)
+	QPointF bottom_right;  ///< foom: for Projected, the lower right corner (east, north)
 	QString name;  // foom: a named extent of the map
 };
 
@@ -839,6 +843,19 @@ ExportExtent parseExtent(const Params& p)
 		else
 			p.fail(QString::fromLatin1("unknown extent \"%1\": expected \"print-area\", \"map\", a named extent or [x, y, width, height]").arg(name));
 	}
+	else if (v.isObject())
+	{
+		// foom: a box in the projected coordinates of the map, [E min, N min, E max, N max]
+		auto const object = v.toObject();
+		if (object.size() != 1 || !object.contains(QLatin1String("projected")))
+			p.fail(QLatin1String("an \"extent\" object must be {\"projected\": [E min, N min, E max, N max]}"));
+		auto const numbers = p.numberArray(object.value(QLatin1String("projected")), 4, QLatin1String("\"extent\".projected"));
+		if (!(numbers[2] > numbers[0] && numbers[3] > numbers[1]))
+			p.fail(QLatin1String("the projected extent needs its maximum above its minimum"));
+		extent.kind = ExportExtent::Projected;
+		extent.top_left = QPointF(numbers[0], numbers[3]);
+		extent.bottom_right = QPointF(numbers[2], numbers[1]);
+	}
 	else
 	{
 		auto const numbers = p.numberArray(v, 4, QLatin1String("\"extent\""));
@@ -1168,6 +1185,13 @@ ExportExtent configurePrinter(MapPrinter& printer, const Map& map, const Params&
 	case ExportExtent::Box:
 		printer.setPrintArea(extent.box);
 		break;
+	case ExportExtent::Projected:
+		{
+			// foom: the box on paper between the upper left and the lower right corner
+			auto const& georef = map.getGeoreferencing();
+			printer.setPrintArea(QRectF(georef.toMapCoordF(extent.top_left), georef.toMapCoordF(extent.bottom_right)).normalized());
+		}
+		break;
 	case ExportExtent::Named:
 		{
 			auto const& extents = map.extents();
@@ -1201,7 +1225,7 @@ const FileFormat* findFormat(const QString& name, bool (FileFormat::*predicate)(
 
 struct ExportTarget
 {
-	enum Kind { Image, Pdf, Registry };
+	enum Kind { Image, Pdf, Registry, Svg };  // foom: Svg
 	Kind kind;
 	QString format;                    ///< lower-case format name, e.g. "png"
 	const FileFormat* file_format;     ///< for Registry
@@ -1232,6 +1256,8 @@ ExportTarget resolveExportFormat(const Params& p, const QString& path, const QSt
 		return { ExportTarget::Image, format, nullptr };
 	if (format == QLatin1String("pdf"))
 		return { ExportTarget::Pdf, format, nullptr };
+	if (format == QLatin1String("svg"))  // foom
+		return { ExportTarget::Svg, format, nullptr };
 	
 	if (auto const* file_format = findFormat(format, &FileFormat::supportsFileExport))
 		return { ExportTarget::Registry, format, file_format };
@@ -1282,6 +1308,24 @@ const FileFormat* resolveSaveFormat(const Params& p, const QString& path, const 
 
 }  // namespace
 
+
+
+// foom: the map as an SVG file, as "Export as > SVG" of the editor writes it, of the extent.
+static StepResult exportSvgFile(Map& map, const Step& step, const QString& path)
+{
+	Params p(step);
+	MapPrinter printer(map, nullptr);
+	printer.setTarget(MapPrinter::pdfTarget());
+	configurePrinter(printer, map, p, MapPrinterOptions::Vector);
+	QString error;
+	if (!exportSvg(map, path, printer.getPrintArea(), &error))
+		return failure(error);
+	StepResult result;
+	result.details.insert(QLatin1String("path"), path);
+	result.details.insert(QLatin1String("format"), QStringLiteral("svg"));
+	addWarnings(result, hiddenWarnings(map));
+	return result;
+}
 
 
 // foom: for the steps of background_steps.cpp
@@ -1496,6 +1540,14 @@ void StepRunner::validate(const Step& step, bool& map_open)
 			parseDxfCrt(p, target.format);  // foom
 			parseGpxLines(p, target.format);  // foom
 			break;
+		case ExportTarget::Svg:  // foom: the map at its scale, of an extent
+			for (auto const& key : step.params.keys())
+			{
+				if (key != QLatin1String("format") && key != QLatin1String("path") && key != QLatin1String("extent"))
+					p.fail(QString::fromLatin1("parameter \"%1\" does not apply to SVG export, which has \"extent\" alone").arg(key));
+			}
+			parseExtent(p);
+			break;
 		}
 	}
 	else if (name == QLatin1String("export-course-maps"))  // foom
@@ -1608,6 +1660,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	{
 		validateCourseStep(step, map_open);
 	}
+	else if (isSymbolStep(name))  // foom: the design notes, "The other commands of XML scripts"
+	{
+		validateSymbolStep(step, map_open);
+	}
 	else
 	{
 		p.fail(QString::fromLatin1("unknown step \"%1\"").arg(name));
@@ -1662,6 +1718,8 @@ StepResult StepRunner::run(const Step& step)
 		return runBackgroundStep(*map, map_path, job, step);
 	if (isCourseStep(name))  // foom
 		return runCourseStep(*map, map_path, job, step);
+	if (isSymbolStep(name))  // foom
+		return runSymbolStep(*map, job, step);
 	if (name == QLatin1String("field-copy-create"))
 		return fieldCopyCreate(step);
 	if (name == QLatin1String("merge-from-file"))
@@ -2048,6 +2106,8 @@ StepResult StepRunner::exportMap(const Step& step)
 		return exportImage(step, path, target.format);
 	case ExportTarget::Pdf:
 		return exportPdf(step, path);
+	case ExportTarget::Svg:  // foom
+		return exportSvgFile(*map, step, path);
 	case ExportTarget::Registry:
 		break;
 	}

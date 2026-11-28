@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <utility>
 #include <vector>
@@ -42,6 +43,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTextCodec>
+#include <QXmlStreamAttribute>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -94,6 +96,7 @@ struct Node
 	QString raw;                  ///< The same as it stands in the file.
 	int line = 0;
 	std::vector<Node> children;
+	std::vector<std::pair<QString, QString>> attributes;
 	mutable bool used = false;    ///< A reader asked for it by its name.
 
 	/// The first element of this name in the node; it then counts as known.
@@ -112,6 +115,32 @@ struct Node
 
 	const Node* child(const QString& child_name) const { return child(child_name.toLatin1().constData()); }
 
+	/// All elements of this name in the node; they then count as known.
+	std::vector<const Node*> all(const char* child_name) const
+	{
+		std::vector<const Node*> found;
+		for (auto const& node : children)
+		{
+			if (node.name == QLatin1String(child_name))
+			{
+				node.used = true;
+				found.push_back(&node);
+			}
+		}
+		return found;
+	}
+
+	/// The attribute of this name, or nothing.
+	QString attribute(const char* attribute_name) const
+	{
+		for (auto const& entry : attributes)
+		{
+			if (entry.first == QLatin1String(attribute_name))
+				return entry.second;
+		}
+		return {};
+	}
+
 	/// The node and all in it count as known.
 	void useAll() const
 	{
@@ -127,6 +156,8 @@ Node readNode(QXmlStreamReader& xml)
 	Node node;
 	node.name = xml.name().toString();
 	node.line = int(xml.lineNumber());
+	for (auto const& attribute : xml.attributes())
+		node.attributes.push_back({ attribute.name().toString(), attribute.value().toString() });
 	while (!xml.atEnd())
 	{
 		auto const token = xml.readNext();
@@ -258,7 +289,7 @@ const std::map<QString, QString>& rasterCommands()
 }
 
 
-// ### The format's commands. the design notes, "The commands of the LiDAR script" ###
+// ### The format's commands. the design notes, "The commands of the LiDAR script" and "The other commands of XML scripts" ###
 
 /// The script's rows of the classes of a model, and FOOM's names of them (PointChoice::groupId()).
 const char* const class_rows[][2] = {
@@ -276,10 +307,12 @@ const char* const class_rows[][2] = {
 
 
 /**
- * Reads the format's commands (File.Open, Dem.DemImport, ...) into steps.
+ * Reads the format's commands (File.Open, File.Export, Map.ChangeScale,
+ * Dem.DemImport, ...) into steps.
  *
  * It keeps what a step cannot know of the steps before it: the file which
- * is open, and what the script has put into the folders it names.
+ * is open, what the script has put into the folders it names, and the
+ * symbols whose objects a script has selected.
  */
 class ScriptCommands
 {
@@ -288,6 +321,9 @@ public:
 
 	/// The file of the last File.Open or File.SaveAs; empty after File.Close.
 	QString current;
+
+	/// A map of File.New is open, which has no file until File.SaveAs.
+	bool unsaved = false;
 
 	void read(const Node& command)
 	{
@@ -317,7 +353,7 @@ public:
 			only({});
 		else if (name == QLatin1String("File.Import.Ocd"))
 			importOcd();
-		else
+		else if (!readOther(name))
 			is_file_command = false;
 		if (is_file_command)
 		{
@@ -362,6 +398,7 @@ private:
 	QDir folder;
 	std::map<QString, Dem> dems;               ///< By folder.
 	std::map<QString, QStringList> maps;       ///< By folder: the map files which the script writes, absolute.
+	QStringList selection;                     ///< The symbols of Select.ObjectsBySymbol since the selection was cleared.
 
 	const Node* node = nullptr;
 	QStringList warnings;
@@ -432,8 +469,39 @@ private:
 
 	void needsFile() const
 	{
+		if (current.isEmpty() && unsaved)
+			throw JobError(QString::fromLatin1("line %1: %2 while the new map has no file (File.SaveAs first)").arg(QString::number(node->line), node->name));
 		if (current.isEmpty())
 			throw JobError(QString::fromLatin1("line %1: %2 while no file is open").arg(QString::number(node->line), node->name));
+	}
+
+	/// A map is open: that of a file, or a new one.
+	void needsMap() const
+	{
+		if (!unsaved)
+			needsFile();
+	}
+
+	/// The first parameter, at any depth, which no reader asked for makes the command unsupported. True when there is none.
+	bool allKnown()
+	{
+		QString unknown;
+		return !firstUnknown(*node, {}, unknown) || unsupported(unknown);
+	}
+
+	static bool firstUnknown(const Node& parent, const QString& prefix, QString& unknown)
+	{
+		for (auto const& field : parent.children)
+		{
+			if (!field.used)
+			{
+				unknown = prefix + field.name;
+				return true;
+			}
+			if (firstUnknown(field, prefix + field.name + QLatin1Char('/'), unknown))
+				return true;
+		}
+		return false;
 	}
 
 
@@ -535,6 +603,7 @@ private:
 			return;
 		}
 		current = file;
+		unsaved = false;
 		add("open", { { QStringLiteral("path"), file } });
 	}
 
@@ -548,11 +617,12 @@ private:
 			unsupported(QLatin1String("File missing"));
 			return;
 		}
-		needsFile();
+		needsMap();
 		// A script goes on in the saved file: the DEM import writes beside it, and File.Save writes it.
 		add("save-as", { { QStringLiteral("path"), file }, { QStringLiteral("current"), true } });
 		maps[key(folderOf(file))].push_back(absolute(file));
 		current = file;
+		unsaved = false;
 	}
 
 	void fileSave()
@@ -566,14 +636,17 @@ private:
 	void fileClose()
 	{
 		if (only({}))
+		{
 			current.clear();
+			unsaved = false;
+		}
 	}
 
 	void importOcd()
 	{
 		if (!only({ "File", "Directory", "SymbolOption", "ColorOption" }))
 			return;
-		needsFile();
+		needsMap();
 		QStringList files;
 		auto const file = slashes(text(node->child("File")));
 		auto const directory = text(node->child("Directory"));
@@ -622,6 +695,814 @@ private:
 			if (main_step < 0)
 				main_step = index;
 		}
+	}
+
+
+	// The other commands. the design notes, "The other commands of XML scripts"
+
+	/// The commands of the groups File (the rest of it), View, Select, Object, Symbol, Map, Database and BackgroundMap. False when the name is none of them.
+	bool readOther(const QString& name)
+	{
+		if (name == QLatin1String("File.New"))
+			fileNew();
+		else if (name == QLatin1String("File.Import.Dxf"))
+			importDxf();
+		else if (name == QLatin1String("File.Import.GeoPackage"))
+			importGeoPackage();
+		else if (name == QLatin1String("File.MultipleFileImport"))
+			multipleFileImport();
+		else if (name == QLatin1String("File.Export"))
+			fileExport();
+		else if (name == QLatin1String("File.CreateThematicMap"))
+			unsupported(QLatin1String("FOOM makes no thematic maps"));
+		else if (name.startsWith(QLatin1String("File.Print")))
+			unsupported(QLatin1String("the runner sends nothing to a printer; File.Export writes a PDF file"));
+		else if (name == QLatin1String("View.Mode") || name == QLatin1String("View.Zoom"))
+			viewCommand({});
+		else if (name == QLatin1String("View.EntireMap"))
+			viewCommand({});
+		else if (name == QLatin1String("View.MoveTo"))
+			viewCommand({ "X", "Y" });
+		else if (name == QLatin1String("Select.ObjectsBySymbol"))
+			selectBySymbol();
+		else if (name == QLatin1String("Object.ChangeSymbol"))
+			changeSymbol();
+		else if (name == QLatin1String("Object.ChangeSymbolSelectedObjects"))
+			changeSymbolOfSelection();
+		else if (name == QLatin1String("Object.ChangeVertexTypesTo") || name == QLatin1String("Object.Fill")
+		         || name == QLatin1String("Object.MergeObjectsBySymbol"))
+			unsupported(QLatin1String("no step of the runner does this"));
+		else if (name == QLatin1String("Symbol.ChangeStatus"))
+			changeStatus();
+		else if (name == QLatin1String("Symbol.SymbolStatusManager"))
+			unsupported(QLatin1String("FOOM has no file of symbol states"));
+		else if (name == QLatin1String("Map.ChangeScale"))
+			changeScale();
+		else if (name == QLatin1String("Map.ConvertLayer"))
+			fileStep("apply-crt", "CrtFile");
+		else if (name == QLatin1String("Map.LoadSymbolsFrom"))
+			fileStep("replace-symbols", "File");
+		else if (name == QLatin1String("Map.DeleteObjectsBySymbol"))
+			deleteObjects();
+		else if (name == QLatin1String("Map.ExportObjectsBySymbol"))
+			exportObjects();
+		else if (name == QLatin1String("Map.OptimizeRepair"))
+			unsupported(QLatin1String("FOOM has no such command"));
+		else if (name == QLatin1String("Map.LoadSymbolTreeFrom"))
+			unsupported(QLatin1String("no step loads a symbol tree alone"));
+		else if (name == QLatin1String("Map.ScaleAndCoordinateSystem") || name == QLatin1String("Map.Transform.ChangeCoordinateSystem"))
+			unsupported(QLatin1String("no step sets the scale without scaling the map or takes the number of a grid; a job has set-georeferencing and change-scale"));
+		else if (name.startsWith(QLatin1String("Database.")))
+			unsupported(QLatin1String("FOOM has no database links"));
+		else if (name == QLatin1String("BackgroundMap.Open"))
+			backgroundOpen();
+		else if (name == QLatin1String("BackgroundMap.Remove"))
+			backgroundRemove();
+		else if (name == QLatin1String("BackgroundMap.Visible"))
+			backgroundNote("an export of the runner draws every background map");
+		else if (name == QLatin1String("BackgroundMap.Reload"))
+			backgroundNote("the runner reads the files of the background maps when a step needs them");
+		else if (name == QLatin1String("BackgroundMap.Hide"))
+			unsupported(QLatin1String("the runner has no view: an export draws every background map"));
+		else
+			return false;
+		return true;
+	}
+
+	/// A whole number above 0.
+	static bool wholeNumber(const Node* field, int* value)
+	{
+		auto ok = false;
+		auto const number = field ? field->text.toDouble(&ok) : 0.0;
+		if (!ok || !(number >= 1.0 && number <= 1.0e9) || number != std::floor(number))
+			return false;
+		*value = int(number);
+		return true;
+	}
+
+	/// The number of a symbol as a script has it ("526.002"), as a map read from an OCD file shows it ("526.2"); empty when it is none.
+	static QString symbolNumber(const QString& text)
+	{
+		auto ok = false;
+		auto const number = qRound64(text.trimmed().toDouble(&ok) * 1000.0);
+		if (!ok || number <= 0)
+			return {};
+		return QString::number(number / 1000) + QLatin1Char('.') + QString::number(number % 1000);
+	}
+
+	/// The numbers of the SymbolNumber elements. False, and the command unsupported, when one is no number.
+	bool symbolNumbers(QJsonArray& numbers)
+	{
+		for (auto const* field : node->all("SymbolNumber"))
+		{
+			auto const number = symbolNumber(field->text);
+			if (number.isEmpty())
+				return unsupported(QLatin1String("SymbolNumber ") + field->text + QLatin1String(": not the number of a symbol"));
+			numbers.append(number);
+		}
+		return true;
+	}
+
+	/// A warning for a parameter which is true.
+	void warnIfTrue(const char* name, const char* what)
+	{
+		auto const* field = node->child(name);
+		if (field && flag(QLatin1String(name), field, false))
+			noCounterpart(QLatin1String(name), field, what);
+	}
+
+
+	// The files
+
+	void fileNew()
+	{
+		auto const file = slashes(text(node->child("File")));
+		auto const* scale = node->child("MapScale");
+		const Node* const obsolete[] = { node->child("Easting"), node->child("Northing"), node->child("Angle") };
+		if (!allKnown())
+			return;
+		if (file.isEmpty())
+		{
+			unsupported(QLatin1String("File missing"));
+			return;
+		}
+		if (scale)
+			noCounterpart(QLatin1String("MapScale"), scale, "the new map has the scale of File; Map.ChangeScale changes it");
+		for (auto const* field : obsolete)
+		{
+			if (plainNumber(field) != 0.0)
+				noCounterpart(field->name, field, "not applied; a job has set-georeferencing");
+		}
+		// The symbol set is opened as the new map; it has no file of its own until File.SaveAs.
+		current.clear();
+		unsaved = true;
+		main_step = add("open", { { QStringLiteral("path"), file } });
+	}
+
+	/// One import step for each file.
+	void importFiles(const QStringList& files, QJsonObject params)
+	{
+		for (auto const& path : files)
+		{
+			params.insert(QLatin1String("path"), path);
+			auto const index = add("import", params);
+			if (main_step < 0)
+				main_step = index;
+		}
+	}
+
+	void importDxf()
+	{
+		auto const directory = text(node->child("Directory"));
+		auto const* new_offset = node->child("NewOffset");
+		for (auto const* ignored : { "HorizontalOffset", "VerticalOffset", "Angle", "MapScale" })
+			node->child(ignored);
+		if (!allKnown())
+			return;
+		needsMap();
+		if (directory.isEmpty())
+		{
+			unsupported(QLatin1String("Directory missing"));
+			return;
+		}
+		auto const files = filesIn(directory, { QStringLiteral("*.dxf") });
+		if (files.isEmpty())
+		{
+			unsupported(QLatin1String("Directory: no .dxf file in ") + absolute(directory));
+			return;
+		}
+		if (new_offset && flag(QLatin1String("NewOffset"), new_offset, false))
+			noCounterpart(QLatin1String("NewOffset"), new_offset, "the offset, angle and scale of the script are not applied: the files are placed by the georeferencing of the map");
+		importFiles(files, {});
+	}
+
+	void importGeoPackage()
+	{
+		auto const file = slashes(text(node->child("GpkgFilename")));
+		auto const table = text(node->child("TableName"));
+		auto const* layer = node->child("Layer");
+		auto const crt = slashes(text(node->child("CrtFilename")));
+		if (!allKnown())
+			return;
+		needsMap();
+		if (file.isEmpty())
+		{
+			unsupported(QLatin1String("GpkgFilename missing"));
+			return;
+		}
+		QJsonObject params;
+		if (!table.isEmpty())
+			params.insert(QLatin1String("layer"), table);
+		if (!crt.isEmpty())
+			params.insert(QLatin1String("crt"), crt);
+		if (layer && !layer->text.isEmpty())
+			noCounterpart(QLatin1String("Layer"), layer, "not applied: the step takes the table, and the symbols from the CRT file");
+		importFiles({ file }, params);
+	}
+
+	void multipleFileImport()
+	{
+		auto const directory = text(node->child("Directory"));
+		auto const pattern = text(node->child("SearchPattern"));
+		auto const* system = node->child("CoordinateSystem");
+		auto const* new_offset = node->child("NewOffset");
+		for (auto const* ignored : { "Horizontally", "Vertically", "Angle", "MapScale", "GridDistance" })
+			node->child(ignored);
+		auto const* database = node->child("DatabaseType");
+		auto const* codepage = node->child("Codepage");
+		const Node* const fields[] = { node->child("KeyField"), node->child("LayerField"), node->child("LayerField2") };
+		const Node* const limits[] = {
+		    node->child("ExtentMinimumEasting"), node->child("ExtentMinimumNorthing"),
+		    node->child("ExtentMaximumEasting"), node->child("ExtentMaximumNorthing"),
+		};
+		if (!allKnown())
+			return;
+		needsMap();
+		if (directory.isEmpty())
+		{
+			unsupported(QLatin1String("Directory missing"));
+			return;
+		}
+		// Without a pattern, the Shape files.
+		auto const files = filesIn(directory, { pattern.isEmpty() ? QStringLiteral("*.shp") : pattern });
+		if (files.isEmpty())
+		{
+			unsupported(QLatin1String("Directory: no file to import in ") + absolute(directory));
+			return;
+		}
+
+		QJsonObject params;
+		if (limits[0] && limits[1] && limits[2] && limits[3])
+		{
+			QJsonArray clip;
+			auto any = false;
+			for (auto const* limit : limits)
+			{
+				clip.append(plainNumber(limit));
+				any = any || plainNumber(limit) != 0.0;
+			}
+			if (any)
+				params.insert(QLatin1String("clip"), clip);
+		}
+		if (system && system->text != QLatin1String("1000"))
+			noCounterpart(QLatin1String("CoordinateSystem"), system, "the coordinate system is read from each file");
+		if (new_offset && flag(QLatin1String("NewOffset"), new_offset, false))
+			noCounterpart(QLatin1String("NewOffset"), new_offset, "the offset, angle, scale and grid distance of the script are not applied: the files are placed by the georeferencing of the map");
+		if (database && database->text != QLatin1String("3"))
+			noCounterpart(QLatin1String("DatabaseType"), database, "FOOM makes no database");
+		if (codepage && plainNumber(codepage) != 0.0)
+			noCounterpart(QLatin1String("Codepage"), codepage, "the step has no code page");
+		for (auto const* field : fields)
+		{
+			if (field && !field->text.isEmpty())
+				noCounterpart(field->name, field, "the step takes no key and no layer from a field");
+		}
+		importFiles(files, params);
+	}
+
+	void fileExport()
+	{
+		enum Kind { Pdf, Image, Tiff, Svg, Dxf, Shape };
+		static const struct { const char* name; const char* format; Kind kind; } formats[] = {
+		    { "PDF", "pdf", Pdf }, { "BMP", "bmp", Image }, { "GIF", "gif", Image }, { "JPEG", "jpg", Image },
+		    { "JPG", "jpg", Image }, { "PNG", "png", Image }, { "TIFF", "tif", Tiff }, { "TIF", "tif", Tiff },
+		    { "SVG", "svg", Svg }, { "DXF", "dxf", Dxf }, { "SHAPE", "shp", Shape }, { "SHP", "shp", Shape },
+		};
+		needsMap();
+		auto const file = slashes(text(node->child("File")));
+		auto const* export_path = node->child("ExportPath");
+		auto const* format_field = node->child("Format");
+		if (file.isEmpty())
+		{
+			unsupported(export_path ? QLatin1String("ExportPath: FOOM writes the file which File names, and there is none") : QLatin1String("File missing"));
+			return;
+		}
+		QString const format_name = (format_field ? format_field->text : QFileInfo(file).suffix()).toUpper();
+		auto const* found = std::find_if(std::begin(formats), std::end(formats), [&format_name](auto const& entry) { return format_name == QLatin1String(entry.name); });
+		if (found == std::end(formats))
+		{
+			if (format_name == QLatin1String("AI") || format_name == QLatin1String("EPS"))
+				unsupported(QLatin1String("Format ") + format_name + QLatin1String(": FOOM writes no such file"));
+			else
+				unsupported(QLatin1String("Format ") + format_name + QLatin1String(": not a format of the export"));
+			return;
+		}
+		auto const kind = found->kind;
+		auto const image = kind == Image || kind == Tiff;
+		QJsonObject params {
+		    { QStringLiteral("path"), file },
+		    { QStringLiteral("format"), QLatin1String(found->format) },
+		};
+		if (export_path)
+			noCounterpart(QLatin1String("ExportPath"), export_path, "the file is written where File says");
+
+		const struct { const char* field; const char* member; const char* other; } sizes[] = {
+		    { "Resolution", "dpi", "a resolution is of images and PDF files" },
+		    { "ExportScale", "scale", "FOOM writes this format at the scale of the map" },
+		};
+		for (auto const& size : sizes)
+		{
+			auto const* field = node->child(size.field);
+			if (!field)
+				continue;
+			auto value = 0;
+			if (!wholeNumber(field, &value))
+			{
+				unsupported(QLatin1String(size.field) + QLatin1Char(' ') + field->text + QLatin1String(": not a whole number above 0"));
+				return;
+			}
+			if (image || kind == Pdf)
+				params.insert(QLatin1String(size.member), value);
+			else
+				noCounterpart(QLatin1String(size.field), field, size.other);
+		}
+
+		// Spot colours: the pages of a PDF file, the plates of a TIFF file.
+		auto spot = false;
+		if (auto const* colors = node->child("Colors"))
+		{
+			if (colors->text.compare(QLatin1String("spotColors"), Qt::CaseInsensitive) == 0)
+			{
+				spot = kind == Pdf || kind == Tiff;
+				if (!spot)
+					noCounterpart(QLatin1String("Colors"), colors, "FOOM writes spot colours as PDF and as TIFF");
+			}
+			else if (colors->text.compare(QLatin1String("normal"), Qt::CaseInsensitive) != 0)
+			{
+				noCounterpart(QLatin1String("Colors"), colors, "neither normal nor spotColors");
+			}
+		}
+		if (auto const* spot_colors = node->child("SpotColors"))
+		{
+			auto const* combine = spot_colors->child("Combine");
+			QStringList colour_names;
+			for (auto const* colour : spot_colors->all("Enabled"))
+			{
+				if (!colour->text.isEmpty())
+					colour_names.push_back(colour->text);
+			}
+			if (spot && flag(QLatin1String("SpotColors/Combine"), combine, false))
+				noCounterpart(QLatin1String("SpotColors/Combine"), combine, "FOOM writes each spot colour apart");
+			if (spot && !colour_names.isEmpty())
+				warnings.push_back(QLatin1String("SpotColors/Enabled ") + colour_names.join(QLatin1String(", ")) + QLatin1String(": FOOM writes every spot colour of the map"));
+		}
+		auto plates = false;
+		auto one_bit = false;
+		if (spot && kind == Pdf)
+		{
+			params.insert(QLatin1String("mode"), QLatin1String("separations"));
+		}
+		else if (spot)
+		{
+			params.insert(QLatin1String("plates"), QLatin1String("spot"));
+			plates = true;
+		}
+		if (auto const* mode = node->child("ColorMode"))
+		{
+			auto const& value = mode->text;
+			if (kind != Tiff)
+			{
+				noCounterpart(QLatin1String("ColorMode"), mode, "a colour mode is of TIFF files");
+			}
+			else if (spot)
+			{
+				one_bit = value == QLatin1String("5") || value == QLatin1String("6");
+				if (one_bit)
+					params.insert(QLatin1String("depth"), 1);
+				if (value == QLatin1String("6"))
+					params.insert(QLatin1String("halftone"), true);
+				if (!one_bit && value != QLatin1String("3"))
+					noCounterpart(QLatin1String("ColorMode"), mode, "the plates of spot colours have 8 bit (3), or 1 bit (5, and 6 with a screen)");
+			}
+			else if (value == QLatin1String("0"))
+			{
+				params.insert(QLatin1String("plates"), QLatin1String("cmyk"));
+				plates = true;
+			}
+			else if (value == QLatin1String("2"))
+			{
+				params.insert(QLatin1String("colours"), QLatin1String("256"));
+			}
+			else if (value == QLatin1String("3"))
+			{
+				params.insert(QLatin1String("colours"), QLatin1String("grey"));
+			}
+			else if (value != QLatin1String("1"))
+			{
+				noCounterpart(QLatin1String("ColorMode"), mode, "without spot colours FOOM writes the modes 0 to 3");
+			}
+		}
+		if (auto const* compression = node->child("Compression"))
+		{
+			auto const& value = compression->text;
+			if (plates && spot && one_bit && (value == QLatin1String("2") || value == QLatin1String("4")))
+				params.insert(QLatin1String("compression"), QLatin1String("fax"));
+			else if (plates && spot && value == QLatin1String("5"))
+				params.insert(QLatin1String("compression"), QLatin1String("lzw"));
+			else
+				noCounterpart(QLatin1String("Compression"), compression, "FOOM chooses the compression of this file itself");
+		}
+
+		// A part of the map: the paper coordinates of a script grow upwards, those of a step downwards.
+		if (auto const* part = node->child("PartOfMap"))
+		{
+			auto const* coordinates = part->child("Coordinates");
+			const Node* const sides[] = { part->child("L"), part->child("B"), part->child("R"), part->child("T") };
+			if (flag(QLatin1String("PartOfMap/Enabled"), part->child("Enabled"), true))
+			{
+				if (kind == Dxf || kind == Shape)
+				{
+					warnings.push_back(QLatin1String("PartOfMap: FOOM writes the whole map to this format"));
+				}
+				else
+				{
+					double side[4];
+					for (int i = 0; i < 4; ++i)
+					{
+						auto ok = false;
+						side[i] = sides[i] ? sides[i]->text.toDouble(&ok) : 0.0;
+						if (!ok)
+						{
+							unsupported(QLatin1String("PartOfMap: L, R, B and T must be numbers"));
+							return;
+						}
+					}
+					if (!(side[2] > side[0] && side[3] > side[1]))
+					{
+						unsupported(QLatin1String("PartOfMap: R must be above L, and T above B"));
+						return;
+					}
+					auto const unit = text(coordinates).toLower();
+					if (unit == QLatin1String("mm"))
+					{
+						params.insert(QLatin1String("extent"), QJsonArray{ side[0], 0.0 - side[3], side[2] - side[0], side[3] - side[1] });
+					}
+					else if (unit == QLatin1String("m"))
+					{
+						params.insert(QLatin1String("extent"), QJsonObject{ { QStringLiteral("projected"), QJsonArray{ side[0], side[1], side[2], side[3] } } });
+					}
+					else
+					{
+						unsupported(QLatin1String("PartOfMap/Coordinates ") + text(coordinates) + QLatin1String(": must be mm or m"));
+						return;
+					}
+				}
+			}
+		}
+		if (auto const* tiles = node->child("Tiles"))
+		{
+			auto const* width = tiles->child("Width");
+			auto const* height = tiles->child("Height");
+			if (flag(QLatin1String("Tiles/Enabled"), tiles->child("Enabled"), true))
+			{
+				auto tile_width = 0;
+				auto tile_height = 0;
+				if (!image)
+				{
+					warnings.push_back(QLatin1String("Tiles: tiles are of images"));
+				}
+				else if (plates)
+				{
+					warnings.push_back(QLatin1String("Tiles: FOOM does not cut plates into tiles"));
+				}
+				else if (!wholeNumber(width, &tile_width) || !wholeNumber(height, &tile_height))
+				{
+					unsupported(QLatin1String("Tiles: Width and Height must be whole numbers above 0"));
+					return;
+				}
+				else
+				{
+					params.insert(QLatin1String("tiles"), QJsonArray{ tile_width, tile_height });
+				}
+			}
+		}
+		if (auto const* georef = node->child("GeoRef"))
+		{
+			auto const* pixel_size = georef->child("PixelSize");
+			auto const* world_file = georef->child("CreateWorldFile");
+			if (flag(QLatin1String("GeoRef/Enabled"), georef->child("Enabled"), true))
+			{
+				if (!image)
+				{
+					warnings.push_back(QLatin1String("GeoRef: a georeference is of images"));
+				}
+				else
+				{
+					if (pixel_size)
+						noCounterpart(QLatin1String("GeoRef/PixelSize"), pixel_size, "the step takes its resolution in dpi: Resolution, or else the map's own");
+					if (flag(QLatin1String("GeoRef/CreateWorldFile"), world_file, false))
+					{
+						if (plates)
+							noCounterpart(QLatin1String("GeoRef/CreateWorldFile"), world_file, "the files of plates carry their georeference themselves");
+						else
+							params.insert(QLatin1String("world_file"), true);
+					}
+				}
+			}
+		}
+
+		// What a step has no choice for.
+		if (auto const* quality = node->child("Quality"))
+			noCounterpart(QLatin1String("Quality"), quality, "the step has no quality");
+		if (auto const* smooth = node->child("Anti-Aliasing"))
+		{
+			if (!flag(QLatin1String("Anti-Aliasing"), smooth, true))
+				noCounterpart(QLatin1String("Anti-Aliasing"), smooth, "FOOM draws with anti-aliasing always");
+		}
+		warnIfTrue("ColorCorrection", "FOOM has no colour correction");
+		warnIfTrue("CompressFile", "FOOM writes an SVG file as text");
+		for (auto const* choice : { "ConvertAnsiToOem", "ConvertOemToUnicode", "ObjectsSelectedSymbols", "AddSymbolDescription", "ExportAsSplines" })
+			warnIfTrue(choice, "the DXF export has no such choice");
+		if (auto const* crt = node->child("UseCrtFileName"))
+		{
+			if (kind == Dxf && !crt->text.isEmpty())
+				params.insert(QLatin1String("crt"), slashes(crt->text));
+			else if (!crt->text.isEmpty())
+				noCounterpart(QLatin1String("UseCrtFileName"), crt, "a CRT file is of the DXF export");
+		}
+		if (auto const* coordinates = node->child("Coordinates"))
+		{
+			if (coordinates->text.compare(QLatin1String("mm"), Qt::CaseInsensitive) == 0)
+				noCounterpart(QLatin1String("Coordinates"), coordinates, "FOOM writes the coordinates of the map's georeferencing");
+		}
+		for (auto const* choice : { "PointObjects", "LineObjects", "AreaObjects", "TextObjects", "EnvelopePolygonFromTextObjects", "Dataset", "WordWrap", "ProjectionFile", "Utf8Encoding" })
+		{
+			if (auto const* field = node->child(choice))
+				noCounterpart(QLatin1String(choice), field, "the step has no such choice for Shape files");
+		}
+
+		if (allKnown())
+			main_step = add("export", params);
+	}
+
+
+	// The view and the selection
+
+	/// A command of the view: read, and nothing to do.
+	void viewCommand(std::initializer_list<const char*> fields)
+	{
+		for (auto const* field : fields)
+			node->child(field);
+		if (allKnown())
+			note(QLatin1String("the runner has no view"));
+	}
+
+	void selectBySymbol()
+	{
+		auto const* field = node->child("SymbolNumber");
+		if (!allKnown())
+			return;
+		if (!field || field->text.isEmpty())
+		{
+			selection.clear();
+			note(QLatin1String("the selection is cleared"));
+			return;
+		}
+		auto const number = symbolNumber(field->text);
+		if (number.isEmpty())
+		{
+			unsupported(QLatin1String("SymbolNumber ") + field->text + QLatin1String(": not the number of a symbol"));
+			return;
+		}
+		if (!selection.contains(number))
+			selection.push_back(number);
+		note(QLatin1String("the runner has no selection; the symbol is kept for Object.ChangeSymbolSelectedObjects"));
+	}
+
+
+	// Objects and symbols
+
+	void changeSymbol()
+	{
+		auto const* from = node->child("FromSymbolNumber");
+		auto const* layer = node->child("FromImportedLayer");
+		auto const* to = node->child("ToSymbolNumber");
+		if (!allKnown())
+			return;
+		needsMap();
+		if (layer && !layer->text.isEmpty())
+		{
+			unsupported(QLatin1String("FromImportedLayer: the objects of an import keep no layer; Map.ConvertLayer with a CRT file gives them their symbols"));
+			return;
+		}
+		for (auto const* field : { from, to })
+		{
+			if (symbolNumber(text(field)).isEmpty())
+			{
+				unsupported(QLatin1String(field == from ? "FromSymbolNumber " : "ToSymbolNumber ") + text(field) + QLatin1String(": not the number of a symbol"));
+				return;
+			}
+		}
+		main_step = add("change-symbol", { { QStringLiteral("from"), symbolNumber(from->text) }, { QStringLiteral("to"), symbolNumber(to->text) } });
+	}
+
+	void changeSymbolOfSelection()
+	{
+		auto const* field = node->child("SymbolNumber");
+		if (!allKnown())
+			return;
+		needsMap();
+		auto const to = symbolNumber(text(field));
+		if (to.isEmpty())
+		{
+			unsupported(QLatin1String("SymbolNumber ") + text(field) + QLatin1String(": not the number of a symbol"));
+			return;
+		}
+		if (selection.isEmpty())
+		{
+			note(QLatin1String("nothing is selected: no Select.ObjectsBySymbol since the selection was cleared"));
+			return;
+		}
+		for (auto const& from : qAsConst(selection))
+		{
+			auto const index = add("change-symbol", { { QStringLiteral("from"), from }, { QStringLiteral("to"), to } });
+			if (main_step < 0)
+				main_step = index;
+		}
+		// The objects are still selected, and have the new symbol.
+		selection = QStringList{ to };
+	}
+
+	void changeStatus()
+	{
+		auto const fields = node->all("SymbolNumber");
+		if (!allKnown())
+			return;
+		needsMap();
+		if (fields.empty())
+		{
+			unsupported(QLatin1String("SymbolNumber missing"));
+			return;
+		}
+		for (auto const* field : fields)
+		{
+			auto const status = field->attribute("status").toLower();
+			if (symbolNumber(field->text).isEmpty())
+			{
+				unsupported(QLatin1String("SymbolNumber ") + field->text + QLatin1String(": not the number of a symbol"));
+				return;
+			}
+			if (status != QLatin1String("visible") && status != QLatin1String("protected") && status != QLatin1String("hidden"))
+			{
+				unsupported(QLatin1String("SymbolNumber ") + field->text + QLatin1String(": the status \"") + status + QLatin1String("\" is none of visible, protected and hidden"));
+				return;
+			}
+		}
+		for (auto const* field : fields)
+		{
+			auto const index = add("symbol-state", {
+			    { QStringLiteral("symbol"), symbolNumber(field->text) },
+			    { QStringLiteral("state"), field->attribute("status").toLower() },
+			});
+			if (main_step < 0)
+				main_step = index;
+		}
+	}
+
+
+	// The map
+
+	void changeScale()
+	{
+		auto const* scale = node->child("NewScale");
+		auto const* symbols = node->child("EnlargeReduceSymbols");
+		auto const* widths = node->child("EnlargeReduceLineWidthOfImageAndGraphicObjects");
+		if (!allKnown())
+			return;
+		needsMap();
+		auto value = 0;
+		if (!wholeNumber(scale, &value))
+		{
+			unsupported(QLatin1String("NewScale ") + text(scale) + QLatin1String(": not a whole number above 0"));
+			return;
+		}
+		QJsonObject params { { QStringLiteral("scale"), value } };
+		auto const scale_symbols = flag(QLatin1String("EnlargeReduceSymbols"), symbols, true);
+		if (symbols)
+			params.insert(QLatin1String("scale_symbols"), scale_symbols);
+		if (widths && flag(QLatin1String("EnlargeReduceLineWidthOfImageAndGraphicObjects"), widths, scale_symbols) != scale_symbols)
+			noCounterpart(QLatin1String("EnlargeReduceLineWidthOfImageAndGraphicObjects"), widths, "the step has one choice for all symbols");
+		main_step = add("change-scale", params);
+	}
+
+	/// A command whose one parameter is the file of a step.
+	void fileStep(const char* step, const char* field)
+	{
+		auto const file = slashes(text(node->child(field)));
+		if (!allKnown())
+			return;
+		needsMap();
+		if (file.isEmpty())
+		{
+			unsupported(QLatin1String(field) + QLatin1String(" missing"));
+			return;
+		}
+		main_step = add(step, { { QStringLiteral("path"), file } });
+	}
+
+	void deleteObjects()
+	{
+		QJsonArray numbers;
+		auto const group = text(node->child("SymbolTreeGroupName"));
+		if (!symbolNumbers(numbers) || !allKnown())
+			return;
+		needsMap();
+		if (numbers.isEmpty() && group.isEmpty())
+		{
+			unsupported(QLatin1String("SymbolNumber or SymbolTreeGroupName missing"));
+			return;
+		}
+		if (!numbers.isEmpty())
+			main_step = add("delete-objects", { { QStringLiteral("symbol"), numbers } });
+		if (!group.isEmpty())
+		{
+			auto const index = add("delete-objects", { { QStringLiteral("group"), group } });
+			if (main_step < 0)
+				main_step = index;
+		}
+	}
+
+	void exportObjects()
+	{
+		QJsonArray numbers;
+		auto const file = slashes(text(node->child("File")));
+		auto const group = text(node->child("SymbolTreeGroupName"));
+		if (!symbolNumbers(numbers) || !allKnown())
+			return;
+		needsMap();
+		if (file.isEmpty())
+		{
+			unsupported(QLatin1String("File missing"));
+			return;
+		}
+		if (numbers.isEmpty() == group.isEmpty())
+		{
+			unsupported(numbers.isEmpty() ? QLatin1String("SymbolNumber or SymbolTreeGroupName missing")
+			                              : QLatin1String("SymbolNumber and SymbolTreeGroupName: the step takes one of the two"));
+			return;
+		}
+		QJsonObject params { { QStringLiteral("path"), file } };
+		if (group.isEmpty())
+			params.insert(QLatin1String("symbol"), numbers);
+		else
+			params.insert(QLatin1String("group"), group);
+		main_step = add("export-objects", params);
+	}
+
+
+	// Background maps
+
+	void backgroundOpen()
+	{
+		auto const file = slashes(text(node->child("FileName")));
+		const struct { const char* field; const char* quiet; const char* what; } choices[] = {
+		    { "Visible", "true", "the runner has no view: an export draws every background map" },
+		    { "VisibleInFavorites", "true", "the runner has no view" },
+		    { "Dimm", "0", "dimming is of the view, and the runner has none" },
+		    { "Transparent", "false", "transparency is of the view, and the runner has none" },
+		    { "SpotColor", "", "the step assigns no spot colour to a background map" },
+		    { "Blockout", "false", "the step has no block out" },
+		    { "Infrared", "0", "the step has no such choice" },
+		};
+		std::vector<const Node*> fields;
+		for (auto const& choice : choices)
+			fields.push_back(node->child(choice.field));
+		if (!allKnown())
+			return;
+		needsMap();
+		if (file.isEmpty())
+		{
+			unsupported(QLatin1String("FileName missing"));
+			return;
+		}
+		auto index = std::size_t(0);
+		for (auto const& choice : choices)
+		{
+			auto const* field = fields[index++];
+			if (field && field->text.compare(QLatin1String(choice.quiet), Qt::CaseInsensitive) != 0)
+				noCounterpart(QLatin1String(choice.field), field, choice.what);
+		}
+		main_step = add("add-template", { { QStringLiteral("path"), file } });
+	}
+
+	void backgroundRemove()
+	{
+		if (!allKnown())
+			return;
+		needsMap();
+		if (node->text.isEmpty())
+			unsupported(QLatin1String("the name of a file, or all, is missing"));
+		else if (node->text.compare(QLatin1String("all"), Qt::CaseInsensitive) == 0)
+			main_step = add("remove-template", { { QStringLiteral("all"), true } });
+		else
+			main_step = add("remove-template", { { QStringLiteral("template"), slashes(node->text) } });
+	}
+
+	/// A command on a background map which the runner has nothing to do for.
+	void backgroundNote(const char* what)
+	{
+		if (allKnown())
+			note(QLatin1String(what));
 	}
 
 
@@ -1123,6 +2004,7 @@ XmlScript readXmlScript(const QByteArray& bytes, const QDir& folder)
 			if (t.only({ "FileName" }) && t.requireFile())
 			{
 				opened = t.text("FileName");
+				ocd.unsaved = false;
 				t.add("open", { { QStringLiteral("path"), opened } });
 			}
 		}
