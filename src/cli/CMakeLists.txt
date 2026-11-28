@@ -25,6 +25,7 @@ set(foom_cli_SRCS
   generator_steps.cpp
   job.cpp
   main.cpp
+  symbol_steps.cpp  # foom
   xml_script.cpp  # foom
   steps.cpp
 )

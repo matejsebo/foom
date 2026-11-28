@@ -37,10 +37,12 @@ namespace Cli {
 /**
  * An XML script, read as the steps of a job.
  *
- * See the design notes, "XML scripts" and "The commands
- * of the LiDAR script". The root OcadScript, the command CsCanvas and
- * the commands of the files, of the DEM and of LiDAR (File.Open,
- * Dem.DemImport, ...) are the format's; the other commands are FOOM's own.
+ * See the design notes, "XML scripts", "The commands of the LiDAR script"
+ * and "The other commands of XML scripts". The root OcadScript, the command
+ * CsCanvas and the commands whose names have a group, a dot and a command
+ * (File.Open, File.Export, Map.ChangeScale, BackgroundMap.Open,
+ * Dem.DemImport, ...) are the format's. The names without a dot (FileOpen,
+ * ExportPdf, ...) are FOOM's own of an earlier version and stay readable.
  */
 struct XmlScript
 {
