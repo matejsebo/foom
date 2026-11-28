@@ -10,7 +10,7 @@ FOOM imports geospatial vector data (every format which [GDAL](gdal.md) reads, s
 Shapefile, DXF or OSM) through the *Import geodata* dialog.
 It opens from **File > Import geodata...**, which takes several files at once,
 and from **File > Import...** when the chosen file is such a format.
-Map files have a dialog of their own, see [Map files](#map-files) below.
+Map files have a dialog of their own, see the section *Map files* below.
 
 The objects are added to the current map part. The whole import is one step of **Edit > Undo**.
 
@@ -80,7 +80,7 @@ An attribute which the new file does not have is not chosen.
 **Cancel** keeps the options of the import before.
 
 
-### Map files
+### Map files {#map-files}
 
 **File > Import...** of a map file (FOOM, OpenOrienteering Mapper or OCD) asks how the symbols and colours
 of the file are taken. A symbol of the file *clashes* when the map has a symbol of the same number.

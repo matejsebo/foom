@@ -13,3 +13,8 @@ has_children: true
  - [Map Menu](map_menu.md){: .subpage}
  - [Symbols Menu](symbols_menu.md){: .subpage}
  - [Templates Menu](templates_menu.md){: .subpage}
+
+The **Elevation** menu is described under [Elevation](elevation-index.md),
+the **Courses** menu under [Course setting](course-index.md).
+The entries which FOOM adds to the other menus are on the pages of their subjects,
+which the [contents](index.md) list.

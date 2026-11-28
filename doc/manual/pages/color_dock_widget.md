@@ -21,6 +21,8 @@ Colors can be managed with the buttons at the bottom of the list. To edit a colo
 
 ### Color editor
 
+The choices **Color group** and **Blend mode**, and the tools of the **More** button of the color window, are described in [Colour tools](color_additions.md).
+
 Today there are different methods for printing maps and the color editor in FOOM is adjusted to that, so there are different settings for "desktop" and "professional" printing.
 
 #### Desktop printing
