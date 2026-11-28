@@ -520,6 +520,10 @@ struct InControl
 	bool has_map_position = false;
 	double x = 0.0;
 	double y = 0.0;
+	/// IOF XML 2.0.3: a place in the projected coordinates of the map, in m.
+	bool has_projected = false;
+	double easting = 0.0;
+	double northing = 0.0;
 };
 
 struct InCourseControl
@@ -549,12 +553,16 @@ struct InClass
 
 struct InFile
 {
+	/// "3.0" or "2.0.3".
+	QString version;
 	double scale = 0.0;
 	/// The Map of the file has its top above its bottom in numbers.
 	bool y_up = false;
 	std::vector<InControl> controls;
 	std::vector<InCourse> courses;
 	std::vector<InClass> classes;
+	/// The courses which state no controls.
+	QStringList empty_courses;
 };
 
 void readMap(QXmlStreamReader& xml, InFile& file)
@@ -688,15 +696,320 @@ InClass readClass(QXmlStreamReader& xml)
 	return course_class;
 }
 
+// The CourseData of the IOF Data Standard 2.0.3, whose elements have no namespace.
+// See the design notes, "Interchange: IOF XML 2.0.3 in".
+
+/// A length of the standard 2.0.3 in m, by its unit: m when none is given, km or ft.
+double metresOf(double value, const QStringRef& unit)
+{
+	if (unit == QLatin1String("km"))
+		return value * 1000.0;
+	if (unit == QLatin1String("ft"))
+		return value * 0.3048;
+	return value;
+}
+
+/// The places of a start, a control or a finish: ControlPosition and MapPosition.
+void readPosition2(QXmlStreamReader& xml, InControl& control)
+{
+	auto const attributes = xml.attributes();
+	auto x_ok = false;
+	auto y_ok = false;
+	auto const x = attributes.value(QLatin1String("x")).toDouble(&x_ok);
+	auto const y = attributes.value(QLatin1String("y")).toDouble(&y_ok);
+	auto const unit = attributes.value(QLatin1String("unit"));
+	if (!x_ok || !y_ok)
+		return;
+	if (xml.name() == QLatin1String("MapPosition"))
+	{
+		if (unit.isEmpty() || unit == QLatin1String("mm"))
+		{
+			control.x = x;
+			control.y = y;
+			control.has_map_position = true;
+		}
+	}
+	else if (unit == QLatin1String("WGS-84"))
+	{
+		control.lng = x;
+		control.lat = y;
+		control.has_position = true;
+	}
+	else if (unit.isEmpty() || unit == QLatin1String("m") || unit == QLatin1String("km") || unit == QLatin1String("ft"))
+	{
+		control.easting = metresOf(x, unit);
+		control.northing = metresOf(y, unit);
+		control.has_projected = true;
+	}
+}
+
+/// A StartPoint, a Control or a FinishPoint, whose code is the element with the given name.
+InControl readControl2(QXmlStreamReader& xml, const char* type, const char* code_element)
+{
+	InControl control;
+	control.type = QLatin1String(type);
+	while (xml.readNextStartElement())
+	{
+		if (xml.name() == QLatin1String(code_element))
+		{
+			control.id = xml.readElementText().trimmed();
+		}
+		else if (xml.name() == QLatin1String("PunchingUnit"))
+		{
+			while (xml.readNextStartElement())
+			{
+				if (xml.name() == QLatin1String("UnitCode"))
+				{
+					auto const id = xml.readElementText().trimmed();
+					if (!id.isEmpty())
+						control.punch_ids.push_back(id);
+				}
+				else
+				{
+					xml.skipCurrentElement();
+				}
+			}
+		}
+		else
+		{
+			if (xml.name() == QLatin1String("ControlPosition") || xml.name() == QLatin1String("MapPosition"))
+				readPosition2(xml, control);
+			xml.skipCurrentElement();
+		}
+	}
+	return control;
+}
+
+/// The code of a start, a control or a finish which a variation names, or states in full; the latter is a control of the file too.
+QString readCodeOrPoint2(QXmlStreamReader& xml, InFile& file)
+{
+	InControl control;
+	if (xml.name() == QLatin1String("StartPoint"))
+		control = readControl2(xml, "Start", "StartPointCode");
+	else if (xml.name() == QLatin1String("FinishPoint"))
+		control = readControl2(xml, "Finish", "FinishPointCode");
+	else if (xml.name() == QLatin1String("Control"))
+		control = readControl2(xml, "Control", "ControlCode");
+	else
+		return xml.readElementText().trimmed();
+	auto const known = std::any_of(begin(file.controls), end(file.controls), [&control](const InControl& other) { return other.id == control.id; });
+	if (!known && !control.id.isEmpty())
+		file.controls.push_back(control);
+	return control.id;
+}
+
+/// A CourseVariation: the start, the controls in the order of their Sequence, and the finish.
+InCourse readVariation2(QXmlStreamReader& xml, InFile& file, QString& id, int& runners)
+{
+	InCourse course;
+	auto ok = false;
+	runners = xml.attributes().value(QLatin1String("numberOfRunners")).toInt(&ok);
+	if (!ok || runners < 0)
+		runners = -1;
+	InCourseControl start;
+	InCourseControl finish;
+	std::vector<std::pair<double, InCourseControl>> controls;
+	while (xml.readNextStartElement())
+	{
+		if (xml.name() == QLatin1String("CourseVariationId"))
+		{
+			id = xml.readElementText().trimmed();
+		}
+		else if (xml.name() == QLatin1String("Name"))
+		{
+			course.name = xml.readElementText().trimmed();
+		}
+		else if (xml.name() == QLatin1String("CourseLength"))
+		{
+			auto const unit = xml.attributes().value(QLatin1String("unit")).toString();
+			course.length = metresOf(xml.readElementText().toDouble(&course.has_length), QStringRef(&unit));
+		}
+		else if (xml.name() == QLatin1String("CourseClimb"))
+		{
+			auto const unit = xml.attributes().value(QLatin1String("unit")).toString();
+			course.climb = metresOf(xml.readElementText().toDouble(&course.has_climb), QStringRef(&unit));
+		}
+		else if (xml.name() == QLatin1String("StartPointCode") || xml.name() == QLatin1String("StartPoint"))
+		{
+			start.type = QLatin1String("Start");
+			start.control = readCodeOrPoint2(xml, file);
+		}
+		else if (xml.name() == QLatin1String("FinishPointCode") || xml.name() == QLatin1String("FinishPoint"))
+		{
+			finish.type = QLatin1String("Finish");
+			finish.control = readCodeOrPoint2(xml, file);
+		}
+		else if (xml.name() == QLatin1String("CourseControl"))
+		{
+			InCourseControl control;
+			control.type = QLatin1String("Control");
+			// A marked route to the control is counted with the taped routes of the standard 3.0.
+			if (xml.attributes().value(QLatin1String("markedRoute")) == QLatin1String("Y"))
+				control.special = QLatin1String("TapedRoute");
+			auto sequence = double(controls.size() + 1);
+			while (xml.readNextStartElement())
+			{
+				if (xml.name() == QLatin1String("Sequence"))
+				{
+					auto sequence_ok = false;
+					auto const stated = xml.readElementText().toDouble(&sequence_ok);
+					if (sequence_ok)
+						sequence = stated;
+				}
+				else if (xml.name() == QLatin1String("ControlCode") || xml.name() == QLatin1String("Control"))
+				{
+					control.control = readCodeOrPoint2(xml, file);
+				}
+				else
+				{
+					xml.skipCurrentElement();
+				}
+			}
+			controls.emplace_back(sequence, control);
+		}
+		else
+		{
+			xml.skipCurrentElement();
+		}
+	}
+	std::stable_sort(begin(controls), end(controls), [](const auto& a, const auto& b) { return a.first < b.first; });
+	if (!start.control.isEmpty())
+		course.controls.push_back(start);
+	for (auto const& control : controls)
+		course.controls.push_back(control.second);
+	if (!finish.control.isEmpty())
+		course.controls.push_back(finish);
+	return course;
+}
+
+/// A Course: its classes and its variations. One variation is the course; several are courses of their own in its family.
+void readCourse2(QXmlStreamReader& xml, InFile& file)
+{
+	QString name;
+	QStringList classes;
+	std::vector<InCourse> variations;
+	QStringList ids;
+	std::vector<int> runners;
+	while (xml.readNextStartElement())
+	{
+		if (xml.name() == QLatin1String("CourseName"))
+		{
+			name = xml.readElementText().trimmed();
+		}
+		else if (xml.name() == QLatin1String("ClassShortName"))
+		{
+			auto const class_name = xml.readElementText().trimmed();
+			if (!class_name.isEmpty())
+				classes.push_back(class_name);
+		}
+		else if (xml.name() == QLatin1String("CourseVariation"))
+		{
+			QString id;
+			auto count = -1;
+			variations.push_back(readVariation2(xml, file, id, count));
+			ids.push_back(id);
+			runners.push_back(count);
+		}
+		else
+		{
+			xml.skipCurrentElement();
+		}
+	}
+	if (name.isEmpty())
+		return;
+	if (variations.empty())
+	{
+		// Sections and their branches are not read.
+		file.empty_courses.push_back(name);
+		return;
+	}
+	auto const single = variations.size() == 1;
+	for (std::size_t v = 0; v < variations.size(); ++v)
+	{
+		auto& course = variations[v];
+		if (single)
+		{
+			course.name = name;
+		}
+		else
+		{
+			// Named as the variants of a relay are in files of the standard 3.0.
+			auto const variant = !course.name.isEmpty() ? course.name : !ids[int(v)].isEmpty() ? ids[int(v)] : QString::number(v + 1);
+			course.name = name + QLatin1Char('_') + variant;
+			course.family = name;
+		}
+		file.courses.push_back(course);
+	}
+	// The classes are those of the course; with several variations the map has it only when it has the relay.
+	for (auto const& class_name : qAsConst(classes))
+	{
+		InClass course_class;
+		course_class.name = class_name;
+		course_class.course = name;
+		// The runners of the variation are those of the class, when the course has one class and one variation.
+		if (single && classes.size() == 1)
+			course_class.competitors = runners.front();
+		file.classes.push_back(course_class);
+	}
+}
+
+void readFile2(QXmlStreamReader& xml, InFile& file)
+{
+	file.version = QStringLiteral("2.0.3");
+	// The standard does not say which way y runs; upwards, as in the files of the standard 3.0 which were seen.
+	file.y_up = true;
+	while (xml.readNextStartElement())
+	{
+		if (xml.name() == QLatin1String("Map"))
+		{
+			while (xml.readNextStartElement())
+			{
+				if (xml.name() == QLatin1String("Scale"))
+					file.scale = xml.readElementText().toDouble();
+				else
+					xml.skipCurrentElement();
+			}
+		}
+		else if (xml.name() == QLatin1String("StartPoint"))
+		{
+			file.controls.push_back(readControl2(xml, "Start", "StartPointCode"));
+		}
+		else if (xml.name() == QLatin1String("Control"))
+		{
+			file.controls.push_back(readControl2(xml, "Control", "ControlCode"));
+		}
+		else if (xml.name() == QLatin1String("FinishPoint"))
+		{
+			file.controls.push_back(readControl2(xml, "Finish", "FinishPointCode"));
+		}
+		else if (xml.name() == QLatin1String("Course"))
+		{
+			readCourse2(xml, file);
+		}
+		else
+		{
+			xml.skipCurrentElement();
+		}
+	}
+}
+
 /// Reads a file; returns why it is refused, or nothing.
 QString readFile(QIODevice& device, InFile& file)
 {
 	QXmlStreamReader xml(&device);
 	if (!xml.readNextStartElement())
 		return tr("The file is not an XML file.");
+	if (xml.name() == QLatin1String("CourseData") && xml.namespaceUri().isEmpty())
+	{
+		readFile2(xml, file);
+		if (xml.hasError())
+			return tr("The file cannot be read: %1 (line %2).").arg(xml.errorString()).arg(xml.lineNumber());
+		return {};
+	}
 	if (xml.name() != QLatin1String("CourseData") || xml.namespaceUri() != iof_namespace)
-		return tr("The file is not course data of the IOF Data Standard 3.0.");
-	
+		return tr("The file is not course data of the IOF Data Standard 3.0 or 2.0.3.");
+
+	file.version = QStringLiteral("3.0");
 	auto race_read = false;
 	while (xml.readNextStartElement())
 	{
@@ -1647,6 +1960,10 @@ IofImportReport importIofCourseData(Map& map, QIODevice& device, const IofImport
 	report.error = readFile(device, file);
 	if (!report.error.isEmpty())
 		return report;
+	report.version = file.version;
+	report.courses_empty = file.empty_courses;
+	if (options.y_axis != IofImportOptions::FromFile)
+		file.y_up = options.y_axis == IofImportOptions::Up;
 	
 	auto data = map.courseData();
 	auto const before = MapDataUndoStep::currentXml(map, MapDataUndoStep::Courses);
@@ -1673,6 +1990,11 @@ IofImportReport importIofCourseData(Map& map, QIODevice& device, const IofImport
 			MapCoordF place;
 			if (control.has_position && georeferenced)
 				place = georef.toMapCoordF(LatLon(control.lat, control.lng), &has_place);
+			if (!has_place && control.has_projected && georeferenced)
+			{
+				place = georef.toMapCoordF(QPointF(control.easting, control.northing));
+				has_place = true;
+			}
 			if (!has_place && control.has_map_position)
 			{
 				place = MapCoordF(control.x * scale_factor, (file.y_up ? -control.y : control.y) * scale_factor);

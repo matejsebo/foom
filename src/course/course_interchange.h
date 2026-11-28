@@ -35,11 +35,12 @@ class MapView;
 
 /**
  * The interchange of courses with other programs: the CourseData of the
- * IOF Data Standard 3.0 out and in, GPX and KML out and in, and KMZ with
- * a picture of the map.
+ * IOF Data Standard 3.0 out and in and of 2.0.3 in, GPX and KML out and
+ * in, and KMZ with a picture of the map.
  *
  * See the design notes, "Interchange: IOF XML, GPX and KML",
- * and "Interchange: GPX and KML in, and a KMZ with the map".
+ * "Interchange: GPX and KML in, and a KMZ with the map" and
+ * "Interchange: IOF XML 2.0.3 in".
  */
 
 /** What a writer did. */
@@ -127,9 +128,19 @@ CourseFilesReport writeCourseFiles(Map& map, const QString& path, CourseFileKind
 /** What is taken from a file of the IOF. */
 struct IofImportOptions
 {
+	/** Which way y runs in the places on the map of a file. */
+	enum YAxis
+	{
+		/** As the file says by the corners of its map; a file which does not say: downwards in the standard 3.0, upwards in 2.0.3. */
+		FromFile,
+		Up,
+		Down
+	};
+	
 	bool objects = true;
 	bool courses = true;
 	bool classes = true;
+	YAxis y_axis = FromFile;
 };
 
 /** What importIofCourseData() did. */
@@ -138,11 +149,15 @@ struct IofImportReport
 	bool ok = false;
 	/** Why the file was refused. */
 	QString error;
+	/** The version of the standard which the file has: "3.0" or "2.0.3". */
+	QString version;
 	/** The course objects which were made, and those which the map had. */
 	int objects_added = 0;
 	int objects_found = 0;
 	int courses_added = 0;
 	int classes_added = 0;
+	/** IOF XML 2.0.3: the courses of the file which state no variation with controls; they were not imported. */
+	QStringList courses_empty;
 	/** The controls which were not made: without a usable place, without a symbol for their kind, or of a type which is no course object. */
 	QStringList objects_not_made;
 	/** The courses of the file whose names the map has; they were not touched. */
@@ -159,8 +174,8 @@ struct IofImportReport
 
 /**
  * Takes course objects, courses and classes from CourseData of the IOF
- * Data Standard 3.0, as one undo step. A file which is not such a file
- * is refused, and nothing is changed.
+ * Data Standard 3.0 or 2.0.3, as one undo step. A file which is not such
+ * a file is refused, and nothing is changed.
  */
 IofImportReport importIofCourseData(Map& map, QIODevice& device, const IofImportOptions& options = {});
 

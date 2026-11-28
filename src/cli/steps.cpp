@@ -623,6 +623,19 @@ void validateExportCourses(const Params& p)
 	parseCourseKmzOptions(p, kind);
 }
 
+// foom: the step `import-courses`: which way y runs in the places on the map of an IOF XML file.
+IofImportOptions::YAxis parseIofYAxis(const Params& p)
+{
+	auto const axis = p.optionalString("y_axis", QStringLiteral("file"));
+	if (axis == QLatin1String("up"))
+		return IofImportOptions::Up;
+	if (axis == QLatin1String("down"))
+		return IofImportOptions::Down;
+	if (axis != QLatin1String("file"))
+		p.fail(QLatin1String("\"y_axis\" must be \"file\", \"up\" or \"down\""));
+	return IofImportOptions::FromFile;
+}
+
 // foom: the step `import-courses`: IOF XML, or GPX, KML and KMZ.
 CourseFileKind parseImportCourseKind(const Params& p, const QString& path)
 {
@@ -1398,8 +1411,10 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("import-courses"))  // foom
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "path", "format", "objects", "courses", "classes" });
-		parseImportCourseKind(p, p.requireString("path"));
+		p.checkKnown({ "path", "format", "objects", "courses", "classes", "y_axis" });
+		if (parseImportCourseKind(p, p.requireString("path")) != CourseFileKind::IofXml && p.has("y_axis"))
+			p.fail(QLatin1String("\"y_axis\" applies to IOF XML only"));
+		parseIofYAxis(p);
 		for (auto parameter : { "objects", "courses", "classes" })
 			p.optionalBool(parameter, true);
 	}
@@ -2558,6 +2573,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	options.objects = p.optionalBool("objects", true);
 	options.courses = p.optionalBool("courses", true);
 	options.classes = p.optionalBool("classes", true);
+	options.y_axis = parseIofYAxis(p);
 	auto const report = importIofCourseData(*map, file, options);
 	if (!report.ok)
 		return failure(report.error);
@@ -2570,6 +2586,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	result.details.insert(QLatin1String("classes_added"), report.classes_added);
 	result.details.insert(QLatin1String("relay_variants"), report.relay_variants);
 	result.details.insert(QLatin1String("taped_routes"), report.taped_routes);
+	result.details.insert(QLatin1String("version"), report.version);
 	auto const insertList = [&result](const char* name, const QStringList& list) {
 		if (!list.isEmpty())
 			result.details.insert(QLatin1String(name), jsonList(list));
@@ -2578,6 +2595,7 @@ StepResult StepRunner::importCoursesStep(const Step& step)
 	insertList("courses_existing", report.courses_existing);
 	insertList("codes_missing", report.codes_missing);
 	insertList("classes_skipped", report.classes_skipped);
+	insertList("courses_empty", report.courses_empty);
 	return result;
 }
 

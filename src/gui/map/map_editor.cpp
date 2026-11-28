@@ -1554,7 +1554,7 @@ void MapEditorController::createActions()
 	course_export_kml_act = newAction("course-export-kml", tr("Export courses (KML)..."), this, SLOT(exportCoursesKmlClicked()), nullptr, tr("Write start, controls and finish as placemarks and the courses as lines."));
 	course_export_kmz_act = newAction("course-export-kmz", tr("Export courses (KMZ)..."), this, SLOT(exportCoursesKmzClicked()), nullptr, tr("Write the placemarks and lines of the courses together with a picture of the map, or of the map of the course."));
 	course_import_geodata_act = newAction("course-import-gpx-kml", tr("Import GPX or KML..."), this, SLOT(importGeodataCoursesClicked()), nullptr, tr("Take waypoints as course objects, and tracks which start and end at course objects as courses."));
-	course_import_iof_act = newAction("course-import-iof", tr("Import IOF XML..."), this, SLOT(importIofCoursesClicked()), nullptr, tr("Take course objects, courses and classes from course data of the IOF Data Standard 3.0."));
+	course_import_iof_act = newAction("course-import-iof", tr("Import IOF XML..."), this, SLOT(importIofCoursesClicked()), nullptr, tr("Take course objects, courses and classes from course data of the IOF Data Standard 3.0 or 2.0.3."));
 	// foom: the design notes, "Relays: variations, variants and their allocation"
 	course_canvases_act = newAction("course-canvases", tr("Canvases..."), this, SLOT(courseCanvasesClicked()), nullptr, tr("Say for which courses which extent of the map is printed, at which scale and with which course symbols."));
 	course_routes_analyse_act = newAction("course-routes-analyse", tr("Analyse routes of the course"), this, SLOT(analyseCourseRoutesClicked()), nullptr, tr("Search the fastest route of every leg of the course which is chosen in the course dock, and draw the routes over the map."));
@@ -6302,6 +6302,8 @@ void MapEditorController::importIofCoursesClicked()
 		lines << tr("Variants of relays which the map has, not imported as courses: %1.").arg(report.relay_variants);
 	if (report.taped_routes > 0)
 		lines << tr("Taped routes of the file, which have no objects and were left out: %1.").arg(report.taped_routes);
+	if (!report.courses_empty.isEmpty())
+		lines << tr("Courses of the file which state no controls, not imported: %1.").arg(report.courses_empty.join(separator));
 	QMessageBox::information(window, title, lines.join(QLatin1Char('\n')));
 }
 

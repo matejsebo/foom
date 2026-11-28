@@ -240,6 +240,7 @@ private slots:
 	void missingCourseTest();
 	void importTest();
 	void importChoicesTest();
+	void iof2ImportTest();
 	void kmzTest();
 	void gpxImportTest();
 };
@@ -380,6 +381,60 @@ void RunnerCoursesTest::importChoicesTest()
 		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("event.foom") }}),
 	});
 	QCOMPARE(refused.exit_code, 1);
+}
+
+
+
+/// IOF XML 2.0.3 in, Accept (6)
+void RunnerCoursesTest::iof2ImportTest()
+{
+	{
+		QFile old(file("old.xml"));
+		QVERIFY(old.open(QIODevice::WriteOnly | QIODevice::Truncate));
+		old.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE CourseData SYSTEM \"IOFdata.dtd\">\n"
+		          "<CourseData><IOFVersion version=\"2.0.3\"/>\n"
+		          "<StartPoint><StartPointCode>S5</StartPointCode><MapPosition x=\"0\" y=\"0\"/></StartPoint>\n"
+		          "<Control><ControlCode>41</ControlCode><MapPosition x=\"20\" y=\"-4\"/></Control>\n"
+		          "<Course><CourseName>Old</CourseName><CourseVariation><CourseVariationId>0</CourseVariationId><CourseLength>200</CourseLength>"
+		          "<StartPointCode>S5</StartPointCode><CourseControl><Sequence>1</Sequence><ControlCode>41</ControlCode></CourseControl>"
+		          "</CourseVariation></Course>\n</CourseData>\n");
+	}
+	auto place = [this](const char* name) {
+		Map map;
+		if (!loadMap(map, file(name)))
+			return MapCoordF(-999.0, -999.0);
+		auto const* control = map.courseData().findObject(QStringLiteral("41"));
+		auto const* object = control ? map.findObject(control->object) : nullptr;
+		return object ? object->asPoint()->getCoordF() : MapCoordF(-999.0, -999.0);
+	};
+	
+	auto result = runJob("old.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }}),
+		stepOf("save-as", {{ QStringLiteral("path"), QStringLiteral("old-up.foom") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	auto const log = result.logOf("import-courses");
+	QCOMPARE(log.value(QLatin1String("version")).toString(), QStringLiteral("2.0.3"));
+	QCOMPARE(log.value(QLatin1String("objects_added")).toInt(), 2);
+	QCOMPARE(log.value(QLatin1String("courses_added")).toInt(), 1);
+	QVERIFY(std::abs(place("old-up.foom").x() - 20.0) < 0.01);
+	QVERIFY(std::abs(place("old-up.foom").y() - 4.0) < 0.01);
+	
+	result = runJob("old-down.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }, { QStringLiteral("y_axis"), QStringLiteral("down") }}),
+		stepOf("save-as", {{ QStringLiteral("path"), QStringLiteral("old-down.foom") }}),
+	});
+	QVERIFY2(result.exit_code == 0, result.all().constData());
+	QVERIFY(std::abs(place("old-down.foom").y() + 4.0) < 0.01);
+	
+	result = runJob("old-bad.json", {
+		stepOf("open", {{ QStringLiteral("path"), blank_path }}),
+		stepOf("import-courses", {{ QStringLiteral("path"), QStringLiteral("old.xml") }, { QStringLiteral("y_axis"), QStringLiteral("sideways") }}),
+	});
+	QCOMPARE(result.exit_code, 2);
+	QVERIFY2(result.all().contains("y_axis"), result.all().constData());
 }
 
 
