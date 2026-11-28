@@ -328,6 +328,7 @@ private:
 	void setClasses(const std::vector<HeightClass>& classes);
 	bool readClasses(std::vector<HeightClass>& classes, QString* error) const;
 	void addClass();
+	void splitClass();
 	void removeClass();
 	void loadClasses();
 	void saveClasses();

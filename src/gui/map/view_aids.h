@@ -187,6 +187,15 @@ public slots:
 	void setGuidesVisible(bool visible);
 	void setGuidesLocked(bool locked);
 	void clearGuides();
+	/** Asks for a map file and adds its guides (guides-load). */
+	void loadGuidesClicked();
+	/**
+	 * Adds the guides of the map file which the map does not have yet, as one
+	 * undo step, and shows the guides; returns their number, or -1 with a
+	 * message when the file cannot be read or the guides are locked.
+	 * See the design notes, "Guides from another file".
+	 */
+	int loadGuidesFrom(const QString& path, QString* error = nullptr);
 	
 	/**
 	 * Brings the next selected object into view: centres it and zooms out when

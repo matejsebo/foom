@@ -35,6 +35,7 @@
 #include "core/map_coord.h"
 #include "core/objects/object.h"
 #include "core/path_coord.h"
+#include "core/symbol_tree.h"
 #include "core/symbols/symbol.h"
 #include "core/virtual_path.h"
 
@@ -160,7 +161,7 @@ double signedAreaOnPaper(const MapCoordVector& coords, MapCoordVector::size_type
 }
 
 
-OpResult joinLines(const Map& /*map*/, const std::vector<const Object*>& in, const JoinParams& params)
+OpResult joinLines(const Map& map, const std::vector<const Object*>& in, const JoinParams& params)
 {
 	OpResult result;
 	if (!(params.tolerance >= 0.0))
@@ -196,7 +197,8 @@ OpResult joinLines(const Map& /*map*/, const std::vector<const Object*>& in, con
 		auto const ends_i = ends(lines[i]);
 		for (std::size_t j = i + 1; j < lines.size(); ++j)
 		{
-			if (lines[i]->getSymbol() != lines[j]->getSymbol())
+			if (lines[i]->getSymbol() != lines[j]->getSymbol()
+			    && !(params.across_groups && symbolsShareGroup(map, lines[i]->getSymbol(), lines[j]->getSymbol())))
 				continue;
 			auto const ends_j = ends(lines[j]);
 			auto best = std::numeric_limits<double>::max();

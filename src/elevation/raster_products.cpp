@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -485,6 +486,22 @@ namespace {
 const char* const height_class_header = "from;to;from_colour;to_colour";
 
 }  // namespace
+
+
+bool splitHeightClass(std::vector<HeightClass>& classes, std::size_t index)
+{
+	if (index >= classes.size())
+		return false;
+	auto const whole = classes[index];
+	auto const middle = (whole.from + whole.to) / 2.0;
+	auto const half = [](int a, int b) { return (a + b + 1) / 2; };
+	auto const middle_color = qRgb(half(qRed(whole.from_color), qRed(whole.to_color)),
+	                               half(qGreen(whole.from_color), qGreen(whole.to_color)),
+	                               half(qBlue(whole.from_color), qBlue(whole.to_color)));
+	classes[index] = { whole.from, middle, whole.from_color, middle_color };
+	classes.insert(classes.begin() + std::ptrdiff_t(index) + 1, { middle, whole.to, middle_color, whole.to_color });
+	return true;
+}
 
 
 bool saveHeightClasses(const QString& path, const std::vector<HeightClass>& classes, QString* error)

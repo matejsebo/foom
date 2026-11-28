@@ -87,6 +87,12 @@ Guides loadGuides(QXmlStreamReader& xml);
 /** Returns the guides serialised as <guides>, for the undo step. */
 QByteArray guidesToXml(const Guides& guides);
 
+/**
+ * Adds to the guides those of the other list which they do not have yet, in
+ * the other list's order; returns their number. Shown and locked stay.
+ */
+int mergeGuides(Guides& guides, const Guides& other);
+
 /** Reads guides from the output of guidesToXml(). */
 Guides guidesFromXml(const QByteArray& data);
 

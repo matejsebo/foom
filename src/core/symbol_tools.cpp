@@ -20,6 +20,7 @@
 #include "symbol_tools.h"
 
 #include <algorithm>
+#include <memory>
 
 #include <QHash>
 #include <QRegularExpression>
@@ -29,8 +30,12 @@
 
 #include "core/map.h"
 #include "core/map_color.h"
+#include "core/map_part.h"
+#include "core/objects/object.h"
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
+#include "undo/object_undo.h"
+#include "undo/undo.h"
 
 
 namespace OpenOrienteering {
@@ -272,6 +277,92 @@ void removeFavourites(Map& map, const std::vector<const Symbol*>& symbols)
 bool isFavourite(const Map& map, const Symbol* symbol)
 {
 	return symbol && map.favouriteSymbols().contains(symbol->getNumberAsString());
+}
+
+
+QHash<const Symbol*, int> symbolUsageCounts(const Map& map)
+{
+	QHash<const Symbol*, int> counts;
+	for (int p = 0; p < map.getNumParts(); ++p)
+	{
+		auto const* part = map.getPart(std::size_t(p));
+		for (int i = 0; i < part->getNumObjects(); ++i)
+			++counts[part->getObject(i)->getSymbol()];
+	}
+	return counts;
+}
+
+
+std::function<bool (const Symbol*, const Symbol*)> symbolOrder(const Map& map, SymbolSortKey key)
+{
+	switch (key)
+	{
+	case SymbolSortKey::Type:
+		{
+			auto const rank = [](const Symbol* symbol) {
+				switch (symbol->getType())
+				{
+				case Symbol::Point:    return 0;
+				case Symbol::Line:     return 1;
+				case Symbol::Area:     return 2;
+				case Symbol::Text:     return 3;
+				case Symbol::Combined: return 4;
+				default:               return 5;
+				}
+			};
+			return [rank](const Symbol* a, const Symbol* b) { return rank(a) < rank(b); };
+		}
+	case SymbolSortKey::Status:
+		{
+			auto const rank = [](const Symbol* symbol) { return symbol->isHidden() ? 2 : symbol->isProtected() ? 1 : 0; };
+			return [rank](const Symbol* a, const Symbol* b) { return rank(a) < rank(b); };
+		}
+	case SymbolSortKey::Usage:
+		{
+			auto const counts = symbolUsageCounts(map);
+			return [counts](const Symbol* a, const Symbol* b) { return counts.value(a) > counts.value(b); };
+		}
+	}
+	return [](const Symbol*, const Symbol*) { return false; };
+}
+
+
+void sortSymbols(Map& map, SymbolSortKey key)
+{
+	map.sortSymbols(symbolOrder(map, key));
+}
+
+
+int deleteObjectsOfSymbols(Map& map, const std::vector<const Symbol*>& symbols)
+{
+	auto undo_step = std::unique_ptr<CombinedUndoStep>(new CombinedUndoStep(&map));
+	auto count = 0;
+	for (int p = 0; p < map.getNumParts(); ++p)
+	{
+		auto* part = map.getPart(std::size_t(p));
+		auto add_step = std::unique_ptr<AddObjectsUndoStep>(new AddObjectsUndoStep(&map));
+		add_step->setPartIndex(p);
+		for (int i = 0; i < part->getNumObjects(); ++i)
+		{
+			auto* object = part->getObject(i);
+			if (std::find(symbols.begin(), symbols.end(), object->getSymbol()) != symbols.end())
+			{
+				add_step->addObject(i, object);
+				++count;
+			}
+		}
+		if (add_step->isEmpty())
+			continue;
+		add_step->removeContainedObjects(false);
+		undo_step->push(add_step.release());
+	}
+	if (count > 0)
+	{
+		map.push(undo_step.release());
+		map.setObjectsDirty();
+		map.emitSelectionChanged();
+	}
+	return count;
 }
 
 

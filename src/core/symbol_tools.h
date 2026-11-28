@@ -20,8 +20,10 @@
 #ifndef FOOM_CORE_SYMBOL_TOOLS_H
 #define FOOM_CORE_SYMBOL_TOOLS_H
 
+#include <functional>
 #include <vector>
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
@@ -77,6 +79,32 @@ void removeFavourites(Map& map, const std::vector<const Symbol*>& symbols);
 
 /// Whether the symbol's number is a favourite.
 bool isFavourite(const Map& map, const Symbol* symbol);
+
+
+/*
+ * Sorting by type, status and usage, and deleting the objects of symbols.
+ *
+ * See the design notes, "Sorting by type, status and usage, and deleting by symbol".
+ */
+
+enum class SymbolSortKey { Type, Status, Usage };
+
+/// The number of objects which carry each symbol, over all parts; a symbol without objects is not in it.
+QHash<const Symbol*, int> symbolUsageCounts(const Map& map);
+
+/**
+ * An order for Map::sortSymbols(), which keeps equal symbols as they were:
+ * by type (point, line, area, text, combined), by status (normal, protected,
+ * hidden; a hidden symbol counts as hidden whether or not it is protected),
+ * or by usage, the symbol with the most objects first.
+ */
+std::function<bool (const Symbol*, const Symbol*)> symbolOrder(const Map& map, SymbolSortKey key);
+
+/// Sorts the map's public symbols by the key.
+void sortSymbols(Map& map, SymbolSortKey key);
+
+/// Deletes the objects of the symbols in every part, as one undo step; returns their number.
+int deleteObjectsOfSymbols(Map& map, const std::vector<const Symbol*>& symbols);
 
 
 }  // namespace OpenOrienteering

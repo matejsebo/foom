@@ -74,6 +74,9 @@ void removeFromSymbolGroup(Map& map, int group, const std::vector<const Symbol*>
 /// The numbers of the group's symbols, and with children those of the groups below it, each once.
 QStringList symbolGroupNumbers(const Map& map, int group, bool with_children = true);
 
+/// Whether a group of the tree lists both symbols; a symbol shares a group with itself. Groups below a group do not count.
+bool symbolsShareGroup(const Map& map, const Symbol* a, const Symbol* b);
+
 
 }  // namespace OpenOrienteering
 

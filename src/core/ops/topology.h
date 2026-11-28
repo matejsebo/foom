@@ -41,11 +41,15 @@ struct JoinParams : public OpParams
 {
 	/** Ends closer than this (mm) are joined. */
 	double tolerance = 0.25;
+	/** Also joins lines of different symbols which one group of the symbol tree lists. */
+	bool across_groups = false;
 };
 
 /**
  * Joins open line objects of the same symbol whose ends meet within the
- * tolerance, nearest pair first ("topo-join").
+ * tolerance, nearest pair first ("topo-join"). With across_groups, lines of
+ * the symbols of one symbol group join too; the joined line has the symbol
+ * of the first line of its chain.
  *
  * See the design notes, "Topology commands".
  */

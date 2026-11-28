@@ -20,6 +20,7 @@
 
 #include "guides.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -101,6 +102,20 @@ QByteArray guidesToXml(const Guides& guides)
 	QXmlStreamWriter xml(&data);
 	saveGuides(guides, xml);
 	return data;
+}
+
+int mergeGuides(Guides& guides, const Guides& other)
+{
+	auto added = 0;
+	for (auto const& guide : other.list)
+	{
+		if (std::find(guides.list.begin(), guides.list.end(), guide) == guides.list.end())
+		{
+			guides.list.push_back(guide);
+			++added;
+		}
+	}
+	return added;
 }
 
 Guides guidesFromXml(const QByteArray& data)

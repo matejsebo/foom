@@ -659,6 +659,8 @@ public slots:
 	void freehandSmoothingChosen();
 	/** foom: Switches joining while drawing on or off (auto-join). */
 	void autoJoinToggled(bool checked);
+	/** foom: Whether joining takes lines of the symbols of one symbol group (auto-join-groups). */
+	void autoJoinGroupsToggled(bool checked);
 	/** foom: Whether the rectangle tool leaves its rectangles open (draw-rectangle-open). */
 	bool leavesRectanglesOpen() const;
 	/** Activates the draw freehand tool. */
@@ -927,8 +929,8 @@ public slots:
 	void setVertexType(ops::VertexType type, bool keep_ends);
 	/** foom: Asks for the tolerance, then joins the selected lines. */
 	void joinLinesClicked();
-	/** foom: Joins the selected open lines of one symbol whose ends meet within the tolerance (mm). */
-	void joinLines(double tolerance);
+	/** foom: Joins the selected open lines of one symbol, or of the symbols of one symbol group, whose ends meet within the tolerance (mm). */
+	void joinLines(double tolerance, bool across_groups = false);
 	/** foom: Asks for the scope, then closes open area outlines. */
 	void closeAreasClicked();
 	/** foom: Closes the open area outlines in the scope (a TopologyScope value). */
@@ -988,6 +990,10 @@ public slots:
 	/** foom: Selects the line texts whose path is too short for their text; returns their number. */
 	int selectLineTextTooShort();
 	int selectByDate(int kind, qint64 from, qint64 to);
+	/** foom: Selects the objects of the current part created or changed since the map was last saved, or loaded when it was not saved since; returns their number. */
+	int selectSinceLastSave();
+	/** foom: When the map was last saved or loaded here, in seconds since the epoch; 0 for a map which was neither. */
+	qint64 lastSavedTime() const { return last_saved_time; }
 	int selectByProperty(const PropertyQuery& query);
 	int selectByIndex(int number);
 	void selectNext();
@@ -1091,8 +1097,10 @@ public slots:
 	void elevationEmbedClicked();
 	/** foom: Asks, then removes the embedded grid (dem-remove-embedded). */
 	void elevationRemoveEmbeddedClicked();
-	/** foom: Runs the map check and shows the issues; returns their number. */
+	/** foom: Runs the map check and shows the issues, and the size report in the status bar; returns the number of issues. */
 	int runMapCheck();
+	/** foom: The size report of the map check, of the map and its file as it was last saved. */
+	QString mapSizeText() const;
 	/** foom: Asks for the legibility parameters, then runs the scan. */
 	void checkLegibilityClicked();
 	/** foom: Runs the legibility scan and shows the issues; returns their number. */
@@ -1539,6 +1547,7 @@ private:
 	QAction* draw_sized_shape_act = {};  // foom
 	QAction* freehand_smoothing_acts[4] = {};  // foom
 	QAction* auto_join_act = {};  // foom
+	QAction* auto_join_groups_act = {};  // foom
 	DistributePointsTool::Settings points_along_settings;  // foom: kept for the session
 	ops::SizedShapeParams sized_shape_params;  // foom: kept for the session
 	double stairway_tread_mm = 0.5;  // foom: kept for the session
@@ -1715,6 +1724,8 @@ private:
 	QAction* select_self_intersecting_act = {};  // foom
 	QAction* select_invalid_act = {};  // foom
 	QAction* select_by_date_act = {};  // foom
+	QAction* select_since_save_act = {};  // foom
+	qint64 last_saved_time = 0;  // foom
 	QAction* select_by_property_act = {};  // foom
 	QAction* select_by_index_act = {};  // foom
 	QAction* select_next_act = {};  // foom

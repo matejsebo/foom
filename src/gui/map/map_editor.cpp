@@ -802,6 +802,7 @@ bool MapEditorController::saveTo(const QString& path, const FileFormat& format)
 		return false;
 	
 	map->setHasUnsavedChanges(false);
+	last_saved_time = Object::currentTime();  // foom
 	map->undoManager().setClean();
 	window->showStatusBarMessage(tr("Map saved"), 1000);
 	return true;
@@ -817,6 +818,8 @@ bool MapEditorController::exportTo(const QString& path, const FileFormat& format
 		coursePreviewClicked(false);
 	
 	auto exporter = format.makeExporter(path, map, main_view);
+	if (exporter && qstrcmp(format.id(), "OGR-export-GPX") == 0)  // foom: the design notes, "GPX: lines as tracks or as routes"
+		exporter->setOption(QStringLiteral("foom gpx lines"), QSettings().value(QStringLiteral("Export/gpx_lines"), QStringLiteral("routes")));
 	if (!exporter)
 	{
 		auto message =
@@ -918,6 +921,7 @@ bool MapEditorController::loadFrom(const QString& path, const FileFormat& format
 	});
 	setMapAndView(map, main_view);
 	map->setHasUnsavedChanges(false);
+	last_saved_time = Object::currentTime();  // foom
 	if (!importer->warnings().empty())
 	{
 		// Display warnings asynchronously, so that map and templates get visible.
@@ -1274,6 +1278,7 @@ void MapEditorController::createActions()
 	newCheckAction("guides-show", tr("Show guides"), view_aids, SLOT(setGuidesVisible(bool)));  // foom
 	newCheckAction("guides-lock", tr("Lock guides"), view_aids, SLOT(setGuidesLocked(bool)));  // foom
 	newAction("guides-clear", tr("Clear guides"), view_aids, SLOT(clearGuides()));  // foom
+	newAction("guides-load", tr("Load guides from file..."), view_aids, SLOT(loadGuidesClicked()));  // foom
 	newAction("find-selected", tr("Find selected"), view_aids, SLOT(findSelected()));  // foom
 	newAction("view-move-to", tr("Move to coordinates..."), view_aids, SLOT(moveToClicked()));  // foom
 	bookmark_add_act = newAction("bookmark-add", tr("Add bookmark..."), this, SLOT(bookmarkAddClicked()));  // foom
@@ -1408,6 +1413,8 @@ void MapEditorController::createActions()
 	}
 	auto_join_act = newCheckAction("auto-join", tr("Join while drawing"), this, SLOT(autoJoinToggled(bool)));  // foom
 	auto_join_act->setChecked(autoJoinEnabled());
+	auto_join_groups_act = newCheckAction("auto-join-groups", tr("Join across symbol groups"), this, SLOT(autoJoinGroupsToggled(bool)), nullptr, tr("Joining while drawing and Join lines also take lines of the other symbols of a symbol group."));  // foom
+	auto_join_groups_act->setChecked(autoJoinAcrossGroups());
 	draw_freehand_act = newToolAction("drawfreehand", tr("Draw free-handedly"), this, SLOT(drawFreehandClicked()), "draw-freehand.png", QString{}, "toolbars.html#tool_draw_freehand"); // TODO: documentation
 	draw_fill_act = newToolAction("drawfill", tr("Fill bounded areas"), this, SLOT(drawFillClicked()), "tool-fill.png", QString{}, "toolbars.html#tool_draw_fill"); // TODO: documentation
 	draw_text_act = newToolAction("drawtext", tr("Write text"), this, SLOT(drawTextClicked()), "draw-text.png", QString{}, "toolbars.html#tool_draw_text");
@@ -1439,6 +1446,7 @@ void MapEditorController::createActions()
 	select_invalid_act = newAction("select-invalid", tr("Select objects with invalid geometry"), this, SLOT(selectInvalid()));  // foom
 	select_line_text_too_short_act = newAction("select-line-text-too-short", tr("Select line text objects with too short a line"), this, SLOT(selectLineTextTooShort()));  // foom
 	select_by_date_act = newAction("select-by-date", tr("Select objects by date..."), this, SLOT(selectByDateClicked()));  // foom
+	select_since_save_act = newAction("select-since-save", tr("Select objects changed since last save"), this, SLOT(selectSinceLastSave()));  // foom
 	select_by_property_act = newAction("select-by-property", tr("Select objects by property..."), this, SLOT(selectByPropertyClicked()));  // foom
 	select_by_index_act = newAction("select-by-index", tr("Select object by index..."), this, SLOT(selectByIndexClicked()));  // foom
 	select_next_act = newAction("select-next", tr("Select next object"), this, SLOT(selectNext()));  // foom
@@ -1752,6 +1760,7 @@ void MapEditorController::createMenuAndToolbars()
 	edit_menu->addAction(select_by_index_act);  // foom
 	edit_menu->addAction(select_by_property_act);  // foom
 	edit_menu->addAction(select_by_date_act);  // foom
+	edit_menu->addAction(select_since_save_act);  // foom
 	edit_menu->addAction(select_duplicates_act);  // foom
 	edit_menu->addAction(select_self_intersecting_act);  // foom
 	edit_menu->addAction(select_invalid_act);  // foom
@@ -1902,6 +1911,7 @@ void MapEditorController::createMenuAndToolbars()
 			smoothing_menu->addAction(action);
 	}
 	tools_menu->addAction(auto_join_act);  // foom
+	tools_menu->addAction(auto_join_groups_act);  // foom
 	tools_menu->addAction(draw_freehand_act);
 	tools_menu->addAction(draw_fill_act);
 	tools_menu->addAction(draw_text_act);
@@ -2725,6 +2735,20 @@ void MapEditorController::exportVectorData(int file_types, const QString& format
 		return;
 	}
 	
+	// foom: the design notes, "GPX: lines as tracks or as routes"
+	if (qstrcmp(format->id(), "OGR-export-GPX") == 0)
+	{
+		QMessageBox box(QMessageBox::Question, tr("Export"), tr("Write the lines of the map as tracks or as routes?"), QMessageBox::Cancel, window);
+		auto* tracks = box.addButton(tr("Tracks"), QMessageBox::AcceptRole);
+		auto* routes = box.addButton(tr("Routes"), QMessageBox::AcceptRole);
+		auto const gpx_lines_key = QStringLiteral("Export/gpx_lines");
+		box.setDefaultButton(settings.value(gpx_lines_key).toString() == QLatin1String("tracks") ? tracks : routes);
+		box.exec();
+		if (box.clickedButton() != tracks && box.clickedButton() != routes)
+			return;
+		settings.setValue(gpx_lines_key, box.clickedButton() == tracks ? QStringLiteral("tracks") : QStringLiteral("routes"));
+	}
+
 	filename = format->fixupExtension(filename);
 	exportTo(filename, *format);
 }
@@ -4138,6 +4162,12 @@ void MapEditorController::autoJoinToggled(bool checked)
 	setAutoJoinEnabled(checked);
 }
 
+// foom: the design notes, "Joining across a symbol group"
+void MapEditorController::autoJoinGroupsToggled(bool checked)
+{
+	setAutoJoinAcrossGroups(checked);
+}
+
 // foom: the design notes, "Open rectangles"
 bool MapEditorController::leavesRectanglesOpen() const
 {
@@ -4911,20 +4941,27 @@ void MapEditorController::lassoClicked()
 // foom
 void MapEditorController::joinLinesClicked()
 {
-	bool ok = false;
-	auto const tolerance = QInputDialog::getDouble(window, tr("Join lines"), tr("Join ends closer than:"), ops::JoinParams().tolerance, 0.0, 100.0, 2, &ok);
-	if (ok)
-		joinLines(tolerance);
+	JoinLinesDialog dialog(this, window);
+	if (dialog.exec() == QDialog::Accepted)
+		joinLines(dialog.params().tolerance, dialog.params().across_groups);
 }
 
 // foom
-void MapEditorController::joinLines(double tolerance)
+void MapEditorController::joinLines(double tolerance, bool across_groups)
 {
-	// the design notes, "Topology commands".
-	auto const& selection = map->selectedObjects();
-	std::vector<const Object*> in(begin(selection), end(selection));
+	// the design notes, "Topology commands" and "Joining across a symbol group".
+	// The first line of a chain gives it its symbol, so the lines are taken
+	// in the order of the part, which the selection does not keep.
+	std::vector<const Object*> in;
+	auto const* part = map->getCurrentPart();
+	for (int i = 0; i < part->getNumObjects(); ++i)
+	{
+		if (map->isObjectSelected(part->getObject(i)))
+			in.push_back(part->getObject(i));
+	}
 	ops::JoinParams params;
 	params.tolerance = tolerance;
+	params.across_groups = across_groups;
 	applyOpResult(ops::joinLines(*map, in, params));
 }
 
@@ -5171,6 +5208,12 @@ int MapEditorController::selectByDate(int kind, qint64 from, qint64 to)
 	return selectFound(findByDate(*map->getCurrentPart(), DateKind(kind), from, to));
 }
 
+// foom: the design notes, "Since last save"
+int MapEditorController::selectSinceLastSave()
+{
+	return selectFound(findChangedSince(*map->getCurrentPart(), last_saved_time));
+}
+
 int MapEditorController::selectByProperty(const PropertyQuery& query)
 {
 	return selectFound(findByProperty(*map->getCurrentPart(), query));
@@ -5214,7 +5257,7 @@ void MapEditorController::showSelectedObject()
 
 void MapEditorController::selectByDateClicked()
 {
-	SelectByDateDialog dialog(window);
+	SelectByDateDialog dialog(window, last_saved_time);
 	if (dialog.exec() == QDialog::Accepted)
 		selectByDate(int(dialog.kind()), dialog.from(), dialog.to());
 }
@@ -5712,7 +5755,15 @@ int MapEditorController::runMapCheck()
 	// the design notes, "Map check".
 	last_check = [this]() { return checkMap(*map); };
 	checkAgain();
+	if (window)
+		window->showStatusBarMessage(mapSizeText(), 10000);
 	return int(issue_model->issues().size());
+}
+
+// foom: the design notes, "The size report"
+QString MapEditorController::mapSizeText() const
+{
+	return mapSizeReport(*map, window ? window->currentPath() : QString{}).text();
 }
 
 // foom

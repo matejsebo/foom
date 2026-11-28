@@ -200,6 +200,27 @@ private:
 };
 
 
+/**
+ * Asks for the tolerance of "Join lines" and whether lines of the symbols of
+ * one symbol group join too.
+ *
+ * See the design notes, "Joining across a symbol group".
+ */
+class JoinLinesDialog : public QDialog
+{
+Q_OBJECT
+public:
+	JoinLinesDialog(MapEditorController* editor, QWidget* parent);
+	~JoinLinesDialog() override;
+
+	ops::JoinParams params() const;
+
+private:
+	QDoubleSpinBox* tolerance_edit;
+	QCheckBox* groups_check;
+};
+
+
 }  // namespace OpenOrienteering
 
 #endif

@@ -37,6 +37,7 @@
 #include "core/map_view.h"
 #include "core/objects/object.h"
 #include "core/renderables/renderable.h"
+#include "core/symbol_tree.h"  // foom
 #include "core/symbols/combined_symbol.h"
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/point_symbol.h"
@@ -247,13 +248,21 @@ PathObject* DrawLineAndAreaTool::autoJoinTarget()
 	auto const& coords = preview_path->getRawCoordinateVector();
 	auto const first = MapCoordF(coords.front());
 	auto const last = MapCoordF(coords.back());
-	PathObject* best = nullptr;
-	auto best_distance = tolerance;
+	// A line of the drawing symbol is taken before one of another symbol of its group.
+	PathObject* best[2] = { nullptr, nullptr };
+	double best_distance[2] = { tolerance, tolerance };
+	auto const across_groups = autoJoinAcrossGroups();
 	auto* part = map()->getCurrentPart();
 	for (int i = 0; i < part->getNumObjects(); ++i)
 	{
 		auto* object = part->getObject(i);
-		if (object == preview_path || object->getType() != Object::Path || object->getSymbol() != drawing_symbol)
+		if (object == preview_path || object->getType() != Object::Path)
+			continue;
+		auto const kind = object->getSymbol() == drawing_symbol ? 0 : 1;
+		if (kind == 1
+		    && (!across_groups || !object->getSymbol()
+		        || object->getSymbol()->getType() != Symbol::Line
+		        || !symbolsShareGroup(*map(), drawing_symbol, object->getSymbol())))
 			continue;
 		auto* path = object->asPath();
 		for (auto const& other : path->parts())
@@ -265,16 +274,16 @@ PathObject* DrawLineAndAreaTool::autoJoinTarget()
 				for (auto const& mine : { first, last })
 				{
 					auto const distance = mine.distanceTo(MapCoordF(*end));
-					if (distance <= best_distance)
+					if (distance <= best_distance[kind])
 					{
-						best_distance = distance;
-						best = path;
+						best_distance[kind] = distance;
+						best[kind] = path;
 					}
 				}
 			}
 		}
 	}
-	return best;
+	return best[0] ? best[0] : best[1];
 }
 
 void DrawLineAndAreaTool::finishDrawing(PathObject* append_to_object)
@@ -311,13 +320,19 @@ void DrawLineAndAreaTool::finishDrawing(PathObject* append_to_object)
 				append_to_object->connectIfClose(preview_path, connect_threshold_sq);  // foom: was 0.01*0.01
 				delete preview_path;
 				
-				map()->clearObjectSelection(false);
-				map()->addObjectToSelection(append_to_object, true);
-				
 				auto cur_part = map()->getCurrentPart();
 				auto undo_step = new ReplaceObjectsUndoStep(map());
 				undo_step->addObject(cur_part->findObjectIndex(append_to_object), undo_duplicate);
 				map()->push(undo_step);
+				
+				// foom: a line joined onto one of another symbol of its group is
+				// not selected: the selection would make that symbol the active
+				// one, which ends this tool while it finishes.
+				map()->clearObjectSelection(false);
+				if (append_to_object->getSymbol() == drawing_symbol)
+					map()->addObjectToSelection(append_to_object, true);
+				else
+					map()->emitSelectionChanged();
 			}
 			else
 			{

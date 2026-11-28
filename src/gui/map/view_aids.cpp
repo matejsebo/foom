@@ -38,6 +38,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
@@ -51,6 +52,8 @@
 #include "core/map_part.h"
 #include "core/map_view.h"
 #include "core/objects/object.h"
+#include "gui/file_dialog.h"
+#include "gui/main_window.h"
 #include "gui/map/map_editor.h"
 #include "gui/map/map_widget.h"
 #include "tools/tool.h"
@@ -253,7 +256,7 @@ void ViewAids::addToViewMenu(QMenu* menu)
 			menu->addAction(action);
 	}
 	auto* guides_menu = menu->addMenu(tr("Guides"));
-	for (auto const* id : { "guides-show", "guides-lock", "guides-clear" })
+	for (auto const* id : { "guides-show", "guides-lock", "guides-clear", "guides-load" })
 	{
 		if (auto* action = editor->getAction(id))
 			guides_menu->addAction(action);
@@ -272,6 +275,8 @@ void ViewAids::syncActions()
 		action->setChecked(guides.locked);
 	if (auto* action = editor->getAction("guides-clear"))
 		action->setEnabled(!guides.list.empty() && !guides.locked);
+	if (auto* action = editor->getAction("guides-load"))
+		action->setEnabled(!guides.locked);
 }
 
 RulerWidget* ViewAids::ruler(Qt::Orientation orientation) const
@@ -371,6 +376,43 @@ void ViewAids::clearGuides()
 	auto guides = map->guides();
 	guides.list.clear();
 	setGuides(std::move(guides));
+}
+
+void ViewAids::loadGuidesClicked()
+{
+	auto* window = editor->getWindow();
+	auto const path = FileDialog::getOpenFileName(window, tr("Load guides from file"), {},
+	                                              tr("Maps") + QLatin1String(" (*.foom *.omap *.xmap *.ocd);;") + tr("All files") + QLatin1String(" (*.*)"));
+	if (path.isEmpty())
+		return;
+	QString error;
+	auto const added = loadGuidesFrom(path, &error);
+	if (added < 0)
+		QMessageBox::warning(window, tr("Load guides from file"), error);
+	else if (window)
+		window->showStatusBarMessage(added > 0 ? tr("%n guide(s) added.", nullptr, added) : tr("The file has no guides which the map does not have."), 5000);
+}
+
+int ViewAids::loadGuidesFrom(const QString& path, QString* error)
+{
+	auto const fail = [error](const QString& message) {
+		if (error)
+			*error = message;
+		return -1;
+	};
+	if (map->guides().locked)
+		return fail(tr("The guides are locked."));
+	Map other;
+	if (!other.loadFrom(path))
+		return fail(tr("Cannot read the map file %1.").arg(path));
+	auto guides = map->guides();
+	auto const added = mergeGuides(guides, other.guides());
+	if (added > 0)
+	{
+		guides.visible = true;
+		setGuides(std::move(guides));
+	}
+	return added;
 }
 
 void ViewAids::setGuidesVisible(bool visible)

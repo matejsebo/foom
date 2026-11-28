@@ -25,12 +25,14 @@
 #include <QtGlobal>
 #include <QAbstractItemModel>
 #include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSpacerItem>
 #include <QSpinBox>
@@ -83,6 +85,16 @@ GdalSettingsPage::GdalSettingsPage(QWidget* parent)
 	tile_cache_mb->setSuffix(QLatin1Char(' ') + tr("MB"));
 	tile_cache_mb->setToolTip(tr("Memory for the tiles of each map service template"));
 	form_layout->addRow(tr("Map service cache:"), tile_cache_mb);
+
+	// foom: the design notes, "Embedded raster templates"
+	embed_limit_mb = new QDoubleSpinBox();
+	embed_limit_mb->setObjectName(QStringLiteral("embed_limit_mb"));
+	embed_limit_mb->setRange(0.1, 1024.0);
+	embed_limit_mb->setDecimals(1);
+	embed_limit_mb->setSingleStep(0.5);
+	embed_limit_mb->setSuffix(QLatin1Char(' ') + tr("MB"));
+	embed_limit_mb->setToolTip(tr("The largest image file which can be kept inside the map file as an embedded template"));
+	form_layout->addRow(tr("Embed images up to:"), embed_limit_mb);
 	
 	// foom: the design notes, "Online map and geoviewer"
 	geoviewer_url = new QLineEdit();
@@ -148,6 +160,7 @@ void GdalSettingsPage::apply()
 	manager.setExportOptionEnabled(GdalManager::OneLayerPerSymbol, export_one_layer_per_symbol->isChecked());
 	manager.setImportOptionEnabled(GdalManager::ClipLayers, clip_layers->isChecked());
 	Settings::getInstance().setSetting(Settings::Templates_TileCacheMB, tile_cache_mb->value());  // foom
+	QSettings().setValue(QStringLiteral("Templates/embed_limit_mb"), embed_limit_mb->value());  // foom
 	setGeoviewerPattern(geoviewer_url->text().trimmed());  // foom
 	
 	const auto old_parameters = manager.parameterKeys();
@@ -188,6 +201,7 @@ void GdalSettingsPage::updateWidgets()
 	view_hatch->setChecked(manager.isAreaHatchingEnabled());
 	view_baseline->setChecked(manager.isBaselineViewEnabled());
 	tile_cache_mb->setValue(Settings::getInstance().getSetting(Settings::Templates_TileCacheMB).toInt());  // foom
+	embed_limit_mb->setValue(QSettings().value(QStringLiteral("Templates/embed_limit_mb"), 2.0).toDouble());  // foom
 	geoviewer_url->setText(geoviewerPattern());  // foom
 	
 	export_one_layer_per_symbol->setChecked(manager.isExportOptionEnabled(GdalManager::OneLayerPerSymbol));
