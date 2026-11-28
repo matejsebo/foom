@@ -38,6 +38,7 @@
 #include <QtMath>
 #include <QBrush>  // foom
 #include <QColor>
+#include <QEvent>  // foom
 #include <QFlags>
 #include <QLatin1String>
 #include <QLinearGradient>  // foom
@@ -184,6 +185,7 @@ GPSDisplay::GPSDisplay(MapWidget* widget, const Georeferencing& georeferencing, 
 	};
 	set_log_folder();
 	connect(&Settings::getInstance(), &Settings::settingsChanged, this, set_log_folder);
+	source->installEventFilter(this);  // foom: what the source reports of itself
 #endif
 
 	widget->setGPSDisplay(this);
@@ -191,6 +193,7 @@ GPSDisplay::GPSDisplay(MapWidget* widget, const Georeferencing& georeferencing, 
 
 GPSDisplay::~GPSDisplay()
 {
+	blockSignals(true);  // foom: nobody is told of what ends with the display
 	stopUpdates();
 	widget->setGPSDisplay(nullptr);
 }
@@ -224,6 +227,11 @@ bool GPSDisplay::checkGPSEnabled()
 void GPSDisplay::startUpdates()
 {
 #if defined(QT_POSITIONING_LIB)
+	// foom: from now on the user is told why no position comes
+	updates_started = true;
+	source_error = -1;
+	update_timed_out = false;
+	updateUnavailableReason();
 	if (source)
 	{
 		checkGPSEnabled();
@@ -242,6 +250,8 @@ void GPSDisplay::stopUpdates()
 		gps_tail.clear();  // foom
 		has_raw_gps_coord = false;  // foom
 	}
+	updates_started = false;  // foom
+	updateUnavailableReason();
 #endif
 }
 
@@ -524,6 +534,10 @@ void GPSDisplay::positionUpdated(const QGeoPositionInfo& info)
 {
 #if defined(QT_POSITIONING_LIB)
 	checkSentenceLog();  // foom
+	// foom: a position came, so what the source reported before is over
+	source_error = -1;
+	update_timed_out = false;
+	updateUnavailableReason();
 	// foom: the quality gate. A fix which fails is not passed on;
 	// its marker is drawn in grey, or not at all.
 	latest_fix = fixInfoOf(source, info);
@@ -584,6 +598,7 @@ void GPSDisplay::error()
 	checkSentenceLog();  // foom
 	if (source->error() != QGeoPositionInfoSource::NoError)
 	{
+		source_error = int(source->error());  // foom
 		if (!tracking_lost)
 		{
 			tracking_lost = true;
@@ -592,6 +607,7 @@ void GPSDisplay::error()
 			updateMapWidget();
 		}
 	}
+	updateUnavailableReason();  // foom
 #endif
 }
 
@@ -606,6 +622,104 @@ void GPSDisplay::updateTimeout()
 		emit positionUpdatesInterrupted();
 		updateMapWidget();
 	}
+	update_timed_out = true;  // foom
+	updateUnavailableReason();
+}
+
+// foom
+bool GPSDisplay::eventFilter(QObject* watched, QEvent* event)
+{
+	if (event->type() == QEvent::DynamicPropertyChange
+	    && static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == PositionSourceStatus::propertyName())
+		updateUnavailableReason();
+	return QObject::eventFilter(watched, event);
+}
+
+// foom
+void GPSDisplay::updateUnavailableReason()
+{
+	QString reason;
+#if defined(QT_POSITIONING_LIB)
+	if (!updates_started)
+	{
+		// Nobody waits for a position.
+	}
+	else if (!source)
+	{
+		reason = tr("No position source is available.");
+	}
+	else
+	{
+		auto const status = PositionSourceStatus::of(source);
+		if (status.reason != PositionSourceStatus::None)
+		{
+			reason = statusText(status);
+		}
+		else if (source_error >= 0 && int(source->error()) == source_error)
+		{
+			// A source which says no more than its error.
+			switch (source->error())
+			{
+			case QGeoPositionInfoSource::AccessError:
+				reason = tr("The position source may not be used: access is denied.");
+				break;
+			case QGeoPositionInfoSource::ClosedError:
+				reason = tr("The connection to the position source is closed.");
+				break;
+			default:
+				reason = tr("The position source reports an error.");
+				break;
+			}
+		}
+		else if (update_timed_out)
+		{
+			reason = tr("No position arrives from the position source.");
+		}
+	}
+#endif
+	if (reason != unavailable_reason)
+	{
+		unavailable_reason = reason;
+		emit unavailableReasonChanged(unavailable_reason);
+	}
+}
+
+// foom
+QString GPSDisplay::withUnavailableReason(const QString& message) const
+{
+	if (unavailable_reason.isEmpty())
+		return message;
+	return message + QLatin1Char(' ') + unavailable_reason;
+}
+
+// foom, static
+QString GPSDisplay::statusText(const PositionSourceStatus& status)
+{
+	switch (status.reason)
+	{
+	case PositionSourceStatus::None:
+		break;
+	case PositionSourceStatus::Starting:
+		return tr("Waiting for the location service.");
+	case PositionSourceStatus::NoPositionYet:
+		return tr("The location service has no position yet.");
+	case PositionSourceStatus::ServiceOff:
+		return tr("The location service is turned off. Turn it on in the location settings of the system.");
+	case PositionSourceStatus::AccessDenied:
+		return tr("The system does not allow this program to use the location. Allow it in the location settings of the system.");
+	case PositionSourceStatus::SourceFailed:
+		return status.detail.isEmpty() ? tr("The position source does not work.")
+		                               : tr("The position source does not work: %1").arg(status.detail);
+	case PositionSourceStatus::NotConnected:
+		return status.detail.isEmpty() ? tr("There is no connection to the network receiver.")
+		                               : tr("There is no connection to the network receiver %1.").arg(status.detail);
+	case PositionSourceStatus::PortNotOpened:
+		return status.detail.isEmpty() ? tr("The serial port of the receiver cannot be opened.")
+		                               : tr("The serial port %1 cannot be opened.").arg(status.detail);
+	case PositionSourceStatus::NoFix:
+		return tr("The receiver has no fix.");
+	}
+	return {};
 }
 
 MapCoordF GPSDisplay::calcLatestGPSCoord(bool& ok)

@@ -110,6 +110,18 @@ public:
 
 private:
 	/**
+	 * Sets the status, and publishes what it means for the user as the
+	 * dynamic property of PositionSourceStatus. (foom)
+	 */
+	void setStatus(Status value);
+	
+	/**
+	 * Returns the status as a sentence in English, without the error output
+	 * of the helper process. (foom)
+	 */
+	QString statusSentence() const;
+	
+	/**
 	 * Sets the error and emits the error signal (unless NoError).
 	 */
 	void setError(QGeoPositionInfoSource::Error value);

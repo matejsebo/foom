@@ -141,6 +141,7 @@ NmeaStreamSource::NmeaStreamSource(const QVariantMap& parameters, const QString&
 		}
 	});
 	serial = serial_device;
+	serial_name = name;
 	setDevice(serial);
 #else
 	Q_UNUSED(serial_port)
@@ -182,6 +183,7 @@ void NmeaStreamSource::stopUpdates()
 	else if (serial && serial->isOpen())
 		serial->close();
 	sentence_log.close();
+	publishStatus(PositionSourceStatus::None);
 }
 
 QGeoPositionInfoSource::Error NmeaStreamSource::error() const
@@ -201,6 +203,8 @@ bool NmeaStreamSource::parsePosInfoFromNmeaData(const char* data, int size, QGeo
 	auto const result = fix_parser.feed(QByteArray::fromRawData(data, size));
 	if (result == NmeaFixParser::Gga || result == NmeaFixParser::Gst)
 		setProperty(FixInfo::propertyName(), QVariant::fromValue(fix_parser.fix()));
+	if (result == NmeaFixParser::Gga)
+		publishStatus(fix_parser.fix().fix_class == FixInfo::Invalid ? PositionSourceStatus::NoFix : PositionSourceStatus::None);
 	return QNmeaPositionInfoSource::parsePosInfoFromNmeaData(data, size, posInfo, hasFix);
 }
 
@@ -224,6 +228,7 @@ void NmeaStreamSource::openDevice()
 		}
 		else
 		{
+			publishStatus(PositionSourceStatus::PortNotOpened);
 			reportError(AccessError);
 			reconnect_timer.start();
 		}
@@ -234,6 +239,7 @@ void NmeaStreamSource::deviceOpened()
 {
 	reconnect_timer.stop();
 	position_error = NoError;
+	publishStatus(PositionSourceStatus::None);
 	if (running && !base_started)
 	{
 		// The base class takes the device only when it is open.
@@ -246,9 +252,30 @@ void NmeaStreamSource::deviceLost()
 {
 	if (!running)
 		return;
+	publishStatus(socket ? PositionSourceStatus::NotConnected : PositionSourceStatus::PortNotOpened);
 	reportError(ClosedError);
 	if (!reconnect_timer.isActive())
 		reconnect_timer.start();
+}
+
+void NmeaStreamSource::publishStatus(PositionSourceStatus::Reason reason)
+{
+	PositionSourceStatus status;
+	status.reason = reason;
+	if (reason == PositionSourceStatus::NotConnected && socket)
+	{
+		auto const receiver = host.contains(QLatin1Char(':')) ? QString(QLatin1Char('[') + host + QLatin1Char(']')) : host;
+		status.detail = receiver + QLatin1Char(':') + QString::number(port);
+		if (socket->error() != QAbstractSocket::UnknownSocketError)
+			status.detail += QLatin1String(" (") + socket->errorString() + QLatin1Char(')');
+	}
+	else if (reason == PositionSourceStatus::PortNotOpened && serial)
+	{
+		status.detail = serial_name;
+		if (!serial->errorString().isEmpty())
+			status.detail += QLatin1String(" (") + serial->errorString() + QLatin1Char(')');
+	}
+	status.publish(this);
 }
 
 void NmeaStreamSource::reportError(QGeoPositionInfoSource::Error value)
