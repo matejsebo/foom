@@ -333,6 +333,9 @@ void DrawLineAndAreaTool::finishDrawing(PathObject* append_to_object)
 					map()->addObjectToSelection(append_to_object, true);
 				else
 					map()->emitSelectionChanged();
+				// foom: the longer line is drawn at once, also when it is not selected.
+				append_to_object->update();
+				map()->setObjectAreaDirty(append_to_object->getExtent());
 			}
 			else
 			{

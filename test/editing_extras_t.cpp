@@ -577,11 +577,28 @@ private slots:
 		groups_action->trigger();
 		QVERIFY(autoJoinEnabled() && autoJoinAcrossGroups());
 		onlyA();
+		// The map as it is drawn before the line is entered.
+		auto const darkAt = [&editor](double x_mm) {
+			QCoreApplication::processEvents();
+			auto const image = editor.map_widget->grab().toImage();
+			auto const at = editor.map_widget->mapToViewport(MapCoord(x_mm, 0.0)).toPoint();
+			for (int dy = -4; dy <= 4; ++dy)
+			{
+				if (image.valid(at.x(), at.y() + dy) && qGray(image.pixel(at.x(), at.y() + dy)) < 128)
+					return true;
+			}
+			return false;
+		};
+		QVERIFY(darkAt(5.0));
+		QVERIFY(!darkAt(15.0));
 		draw();
 		QCOMPARE(part->getNumObjects(), 1);
 		QCOMPARE(part->getObject(0)->getSymbol(), static_cast<const Symbol*>(s101));
 		QCOMPARE(map.map->getNumSelectedObjects(), 0);  // or its symbol would become the active one
 		QCOMPARE(editor.editor->activeSymbol(), static_cast<Symbol*>(s102));
+		// The joined line is on the screen at once, though it is not selected.
+		QVERIFY(darkAt(5.0));
+		QVERIFY(darkAt(15.0));
 		{
 			auto const& coords = part->getObject(0)->getRawCoordinateVector();
 			QVERIFY(nearTo(coords.front(), 0.0, 0.0) || nearTo(coords.front(), 20.0, 0.0));
