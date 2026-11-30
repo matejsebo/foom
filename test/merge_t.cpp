@@ -66,6 +66,7 @@
 #include "core/map_color.h"
 #include "core/map_coord.h"
 #include "core/map_part.h"
+#include "core/map_view.h"
 #include "core/objects/object.h"
 #include "core/objects/text_object.h"
 #include "core/symbols/combined_symbol.h"
@@ -1139,6 +1140,37 @@ private slots:
 		Map plain;
 		QVERIFY(plain.loadFrom(plain_path));
 		QCOMPARE(plain.getTemplate(0)->getTemplatePath(), image_path);
+
+		// The copy opens with its templates shown: without a view of the working
+		// map they are visible, with one they are as that view has them.
+		for (auto const& path : { copy_path, plain_path })
+		{
+			Map opened;
+			MapView opened_view { &opened };
+			QVERIFY(opened.loadFrom(path, &opened_view));
+			auto const visibility = opened_view.getTemplateVisibility(opened.getTemplate(0));
+			QVERIFY2(visibility.visible, qPrintable(path));
+			QCOMPARE(visibility.opacity, 1.0);
+		}
+		MapView working_view { &map };
+		working_view.setCenter(MapCoord(7.0, 12.0));
+		working_view.setZoom(4.0);
+		for (auto const shown : { true, false })
+		{
+			working_view.setTemplateVisibility(map.getTemplate(0), { 0.5, shown });
+			auto with_view = options;
+			with_view.view = &working_view;
+			auto const viewed_path = file(shown ? "templates-shown.foom" : "templates-hidden.foom");
+			QVERIFY2(!createFieldCopy(map, map_path, viewed_path, with_view, &error).isEmpty(), qPrintable(error));
+			Map opened;
+			MapView opened_view { &opened };
+			QVERIFY(opened.loadFrom(viewed_path, &opened_view));
+			auto const visibility = opened_view.getTemplateVisibility(opened.getTemplate(0));
+			QCOMPARE(visibility.visible, shown);
+			QCOMPARE(visibility.opacity, 0.5);
+			QCOMPARE(opened_view.center(), MapCoord(7.0, 12.0));
+			QCOMPARE(opened_view.getZoom(), 4.0);
+		}
 	}
 	
 	/// Accept (24)

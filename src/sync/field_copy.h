@@ -31,6 +31,7 @@
 namespace OpenOrienteering {
 
 class Map;
+class MapView;
 
 
 /**
@@ -57,7 +58,14 @@ struct FieldCopyOptions
 	
 	/** A review copy: only what is drawn in its sketch part comes back. */
 	bool review = false;
-	
+
+	/**
+	 * The view of the working map, or null. The copy opens as this view shows
+	 * the map: its place, its zoom, and which templates are shown. Without a
+	 * view the copy shows every template. It is no part of the sync record.
+	 */
+	const MapView* view = nullptr;
+
 	bool isDefault() const { return extent.isNull() && template_dpi <= 0 && !review; }
 };
 

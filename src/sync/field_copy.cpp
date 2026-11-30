@@ -47,6 +47,7 @@
 #include "core/map.h"
 #include "core/map_coord.h"
 #include "core/map_part.h"
+#include "core/map_view.h"
 #include "core/objects/object.h"
 #include "core/symbols/symbol.h"
 #include "sync/merge.h"
@@ -269,7 +270,27 @@ bool writeCopy(const Map& map, const QString& copy_path, const FieldCopyOptions&
 		copy.setCurrentPartIndex(std::size_t(sketch));
 	}
 	
-	auto writer = format.makeExporter(copy_path, &copy, nullptr);
+	// A map file without a view opens with its templates hidden. The copy gets a
+	// view: that of the working map where it is known, and every template shown
+	// where it is not.
+	MapView copy_view { &copy };
+	if (options.view)
+	{
+		copy_view.setCenter(options.view->center());
+		copy_view.setZoom(options.view->getZoom());
+		copy_view.setRotation(options.view->getRotation());
+		copy_view.setMapVisibility(options.view->getMapVisibility());
+		copy_view.setGridVisible(options.view->isGridVisible());
+	}
+	for (int i = 0; i < copy.getNumTemplates(); ++i)
+	{
+		auto visibility = TemplateVisibility { 1.0, true };
+		if (options.view && i < map.getNumTemplates())
+			visibility = options.view->getTemplateVisibility(map.getTemplate(i));
+		copy_view.setTemplateVisibility(copy.getTemplate(i), visibility);
+	}
+	
+	auto writer = format.makeExporter(copy_path, &copy, &copy_view);
 	if (!writer || !writer->doExport())
 		return fail(error, tr("Cannot write %1.").arg(copy_path));
 	return true;
@@ -326,7 +347,17 @@ QString createFieldCopy(Map& map, const QString& map_path, const QString& copy_p
 	if (options.isDefault())
 	{
 		XMLFileFormat format;
-		auto exporter = format.makeExporter(copy_path, &map, nullptr);
+		// As in writeCopy(): without a view the copy would open with its templates hidden.
+		std::unique_ptr<MapView> shown;
+		auto const* view = options.view;
+		if (!view)
+		{
+			shown = std::make_unique<MapView>(nullptr, &map);
+			for (int i = 0; i < map.getNumTemplates(); ++i)
+				shown->setTemplateVisibility(map.getTemplate(i), { 1.0, true });
+			view = shown.get();
+		}
+		auto exporter = format.makeExporter(copy_path, &map, view);
 		written = exporter && exporter->doExport();
 	}
 	else

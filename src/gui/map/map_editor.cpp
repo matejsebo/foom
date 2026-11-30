@@ -9141,7 +9141,9 @@ void MapEditorController::fieldCopyCreateClicked()
 		filename += QLatin1String(".foom");
 	
 	QString error;
-	auto const id = createFieldCopy(*map, map_path, filename, options_dialog.options(), &error);
+	auto copy_options = options_dialog.options();
+	copy_options.view = main_view;  // the copy opens as this map is shown, its templates too
+	auto const id = createFieldCopy(*map, map_path, filename, copy_options, &error);
 	if (id.isEmpty())
 	{
 		QMessageBox::warning(window, tr("Create field copy"), error);
