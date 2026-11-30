@@ -27,9 +27,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIODevice>
+#include <QLabel>
+#include <QList>
 #include <QObject>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStatusBar>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -276,6 +280,95 @@ private slots:
 		window->close();
 		window->deleteLater();
 		QSettings().remove(QStringLiteral("Backup/OnOpen"));
+	}
+
+	/**
+	 * A message of the status bar is shown alone. The text of the tool, which
+	 * is a label in the bar, is hidden while a message is shown: also when the
+	 * message came before the bar was on screen, when the bar is hidden and
+	 * shown again meanwhile, and after a map was opened whose backup failed.
+	 */
+	void statusBarMessageAlone()
+	{
+		auto const toolText = [](MainWindow* window) -> QLabel* {
+			const auto labels = window->statusBar()->findChildren<QLabel*>();
+			for (auto* label : labels)
+			{
+				if (label->text() == QLatin1String("Tool text"))
+					return label;
+			}
+			return nullptr;
+		};
+
+		QSettings().remove(QStringLiteral("Backup/OnOpen"));
+		{
+			auto* window = new MainWindow();
+			window->setAttribute(Qt::WA_DontShowOnScreen);
+			window->setStatusBarText(QStringLiteral("Tool text"));
+			auto* label = toolText(window);
+			QVERIFY(label);
+			// The message comes before the window is shown.
+			window->showStatusBarMessage(QStringLiteral("A message"), 10000);
+			window->show();
+			QCoreApplication::processEvents();
+			QVERIFY(window->statusBar()->isVisible());
+			QVERIFY(!label->isVisible());
+			// The bar is hidden and shown while the message stands.
+			window->statusBar()->hide();
+			window->statusBar()->show();
+			QCoreApplication::processEvents();
+			QVERIFY(!label->isVisible());
+			window->clearStatusBarMessage();
+			QVERIFY(label->isVisible());
+			// A message while the bar is shown, and the bar hidden and shown.
+			window->showStatusBarMessage(QStringLiteral("A message"), 10000);
+			QVERIFY(!label->isVisible());
+			window->statusBar()->hide();
+			window->statusBar()->show();
+			QCoreApplication::processEvents();
+			QVERIFY(!label->isVisible());
+			window->clearStatusBarMessage();
+			QVERIFY(label->isVisible());
+			window->close();
+			window->deleteLater();
+		}
+	}
+
+	/** The message of a backup on open which failed is shown alone, as any other. */
+	void failedBackupMessageAlone()
+	{
+		// A map is opened whose backup cannot be made: "backup" is a file.
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const path = dir.filePath(QStringLiteral("forest.foom"));
+		{
+			Map map;
+			XMLFileFormat format;
+			auto exporter = format.makeExporter(path, &map, nullptr);
+			QVERIFY(exporter && exporter->doExport());
+			QFile blocker(dir.filePath(QStringLiteral("backup")));
+			QVERIFY(blocker.open(QIODevice::WriteOnly));
+		}
+		QSettings().setValue(QStringLiteral("Backup/OnOpen"), true);
+		auto* window = new MainWindow();
+		window->setAttribute(Qt::WA_DontShowOnScreen);
+		// The window is shown before the map is opened, as it is with the start screen.
+		window->show();
+		QCoreApplication::processEvents();
+		QVERIFY(window->openPath(path));
+		QSettings().remove(QStringLiteral("Backup/OnOpen"));
+		for (int i = 0; i < 20; ++i)
+			QCoreApplication::processEvents();
+		QVERIFY2(window->statusBar()->currentMessage().startsWith(QLatin1String("No backup was made of forest.foom")),
+		         qPrintable(window->statusBar()->currentMessage()));
+		const auto labels = window->statusBar()->findChildren<QLabel*>();
+		QVERIFY(!labels.isEmpty());
+		// The first label is the text of the tool; the labels after it are permanent ones.
+		QVERIFY(!labels.front()->isVisible());
+		window->clearStatusBarMessage();
+		QVERIFY(labels.front()->isVisible());
+		window->close();
+		window->deleteLater();
 	}
 
 	

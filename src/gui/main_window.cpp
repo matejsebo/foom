@@ -127,6 +127,14 @@ MainWindow::MainWindow(bool as_main_window, QWidget* parent, Qt::WindowFlags fla
 	
 	status_label = new QLabel();
 	statusBar()->addWidget(status_label, 1);
+	// foom: A message of the status bar is shown alone. QStatusBar hides the
+	// label while a message stands, but so that a layout which is built anew
+	// (another widget is added to the bar, as when a map is opened) or a bar
+	// which is shown again shows it once more, over the message. Hidden here,
+	// it stays hidden until the message goes.
+	connect(statusBar(), &QStatusBar::messageChanged, status_label, [this](const QString& message) {
+		status_label->setVisible(message.isEmpty());
+	});
 	statusBar()->setSizeGripEnabled(as_main_window);
 	updateToastEnabled();
 	
