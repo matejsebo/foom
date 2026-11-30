@@ -75,6 +75,7 @@ Q_OBJECT
 private slots:
 	void initTestCase();
 	void layoutTest();
+	void clickTest();
 	void heightTest();
 	void renderTest();
 	void xmlRoundTripTest();
@@ -182,6 +183,64 @@ void PathTextTest::layoutTest()
 		auto const closest = reference.findClosestPointTo(centre);
 		QVERIFY2(std::sqrt(closest.distance_squared) < 0.01, qPrintable(QString::number(std::sqrt(closest.distance_squared))));
 	}
+}
+
+void PathTextTest::clickTest()
+{
+	// A text along a curve is found by a click on its letters, and the
+	// place of the click in the text is the letter there.
+	Map map;
+	auto* black = new MapColor(QStringLiteral("Black"), 0);
+	map.addColor(black, 0);
+	auto* symbol = makeSymbol(map, black, true, 0);
+	auto const text = QStringLiteral("Path text 123");
+	auto curve_start = MapCoord(0.0, 40.0);
+	curve_start.setCurveStart(true);
+	MapCoordVector const curve = { curve_start, MapCoord(20.0, 20.0), MapCoord(40.0, 20.0), MapCoord(60.0, 40.0) };
+	auto* curved = makePathText(map, symbol, text, curve);
+	curved->update();
+	auto const layout = symbol->layoutPathText(curved);
+	auto const& centres = layout.glyph_centres;
+	QCOMPARE(centres.size(), std::size_t(text.size()));
+	QVERIFY(layout.box_top > 1.0);
+
+	for (std::size_t i = 1; i + 1 < centres.size(); ++i)
+	{
+		// Towards the top of the letters, from the middle of a letter's place on the path.
+		QPointF tangent = centres[i + 1] - centres[i - 1];
+		tangent /= std::hypot(tangent.x(), tangent.y());
+		QPointF const up(tangent.y(), -tangent.x());
+		MapCoordF const on_letter(centres[i] + up * (0.3 * layout.box_top));
+		QVERIFY2(curved->isPointOnObject(on_letter, 0.25, false, false) == Symbol::Text, qPrintable(QString::number(i)));
+		QCOMPARE(curved->calcTextPositionAt(on_letter, true), 0);
+		auto const position = curved->calcTextPositionAt(on_letter, false);
+		QVERIFY2(position == int(i) || position == int(i) + 1, qPrintable(QStringLiteral("%1 at letter %2").arg(position).arg(i)));
+
+		// Above the letters and below the path there is no text.
+		QCOMPARE(curved->calcTextPositionAt(MapCoordF(centres[i] + up * (2.5 * layout.box_top)), true), -1);
+		QCOMPARE(curved->calcTextPositionAt(MapCoordF(centres[i] - up * (1.5 * layout.box_top)), true), -1);
+	}
+
+	// Where the text would lie if it did not follow its path, from its first anchor to the right, there is none.
+	QVERIFY(layout.text_advance > 16.0);
+	MapCoordF const beside_anchor(15.0, 39.0);
+	QCOMPARE(curved->calcTextPositionAt(beside_anchor, true), -1);
+	QVERIFY(curved->isPointOnObject(beside_anchor, 0.25, false, false) == Symbol::NoSymbol);
+	// Past the end of the text on its path there is none either.
+	QVERIFY(layout.text_advance < layout.path_length - 10.0);
+	QCOMPARE(curved->calcTextPositionAt(MapCoordF(58.0, 36.0), true), -1);
+
+	// A text which follows no path is found as ever.
+	auto* plain_symbol = makeSymbol(map, black, false, 0);
+	auto* plain = new TextObject(plain_symbol);
+	plain->setAnchorPosition(MapCoordF(0.0, 80.0));
+	plain->setHorizontalAlignment(TextObject::AlignLeft);
+	plain->setVerticalAlignment(TextObject::AlignBaseline);
+	plain->setText(text);
+	map.addObject(plain);
+	plain->update();
+	QVERIFY(plain->isPointOnObject(MapCoordF(5.0, 79.0), 0.25, false, false) == Symbol::Text);
+	QCOMPARE(plain->calcTextPositionAt(MapCoordF(5.0, 60.0), true), -1);
 }
 
 void PathTextTest::heightTest()

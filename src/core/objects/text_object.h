@@ -296,6 +296,13 @@ public:
 	 */
 	int calcTextPositionAt(const MapCoordF& coord, bool find_line_only) const;
 	
+	/**
+	 * foom: The same for a text which follows its anchor path, whose letters
+	 * stand along the path: the index of the character at the coordinate, 0
+	 * for find_line_only, and -1 where no letter stands.
+	 */
+	int calcPathTextPositionAt(const MapCoordF& coord, bool find_line_only) const;
+	
 	/** Return the index of the character or the line number corresponding to a particular text coordinate.
 	 *  Returns -1 if the coordinate is not at a text position.
 	 *  If find_line_only is true, the line number is returned, otherwise the index of the character.

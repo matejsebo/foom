@@ -21,12 +21,18 @@
 
 #include "text_object.h"
 
+#include <cmath>  // foom
+#include <cstddef>  // foom
+#include <limits>  // foom
+
 #include <QtMath>
 #include <QChar>
 #include <QLatin1Char>
 #include <QFontMetricsF>
 
 #include "settings.h"
+#include "core/path_coord.h"  // foom
+#include "core/symbols/path_text_layout.h"  // foom
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
 
@@ -364,7 +370,56 @@ bool TextObject::intersectsBox(const QRectF& box) const
 
 int TextObject::calcTextPositionAt(const MapCoordF& coord, bool find_line_only) const
 {
+	if (followsPath() && coords.size() >= 2)  // foom: the letters stand along the path
+		return calcPathTextPositionAt(coord, find_line_only);
 	return calcTextPositionAt(calcMapToTextTransform().map(coord), find_line_only);
+}
+
+// foom
+int TextObject::calcPathTextPositionAt(const MapCoordF& coord, bool find_line_only) const
+{
+	// the design notes, "Text on a path".
+	if (!followsPath() || coords.size() < 2)
+		return -1;
+	auto const layout = static_cast<const TextSymbol*>(symbol)->layoutPathText(this);
+	if (layout.caret_offsets.size() < 2)
+		return -1;
+	PathObject anchor_path(nullptr, coords);
+	anchor_path.updatePathCoords();
+	if (anchor_path.parts().empty() || anchor_path.parts().front().path_coords.size() < 2)
+		return -1;
+	auto const& part = anchor_path.parts().front();
+	// The path of the part itself: the object, which has no symbol, cannot be asked.
+	auto const closest = part.findClosestPointTo(coord, std::numeric_limits<double>::max(), part.first_index, part.last_index).path_coord;
+	// Along the path the text reaches from its first cursor place to its last.
+	auto const along = double(closest.clen);
+	if (along < layout.caret_offsets.front() || along > layout.caret_offsets.back())
+		return -1;
+	auto const tangent = SplitPathCoord::at(closest.clen, SplitPathCoord::begin(part.path_coords)).tangentVector();
+	auto const tangent_length = std::hypot(tangent.x(), tangent.y());
+	if (!(tangent_length > 0))
+		return -1;
+	// Across the path it reaches from the bottom to the top of its letters,
+	// which stand on the side to the left of the path's direction.
+	auto const dx = coord.x() - closest.pos.x();
+	auto const dy = coord.y() - closest.pos.y();
+	auto const up = (dx * tangent.y() - dy * tangent.x()) / tangent_length;
+	if (up < layout.box_bottom || up > layout.box_top)
+		return -1;
+	// Before the first point of the path and after its last there is no text.
+	auto const forward = (dx * tangent.x() + dy * tangent.y()) / tangent_length;
+	auto const path_length = double(part.length());
+	if ((along <= 1e-6 && forward < -1e-3) || (along >= path_length - 1e-6 && forward > 1e-3))
+		return -1;
+	if (find_line_only)
+		return 0;
+	std::size_t nearest = 0;
+	for (std::size_t i = 1; i < layout.caret_offsets.size(); ++i)
+	{
+		if (std::abs(layout.caret_offsets[i] - along) < std::abs(layout.caret_offsets[nearest] - along))
+			nearest = i;
+	}
+	return int(nearest);
 }
 
 // FIXME actually this is two functions, selected by parameter find_line_only; make two functions or return TextObjectLineInfo reference
