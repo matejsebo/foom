@@ -513,6 +513,20 @@ void GnssStatusTest::displayTest()
 	QVERIFY(display.unavailableReason().isEmpty());
 	QVERIFY(reasons.back().isEmpty());
 
+	// A receiver which is silent is named every time the updates are started,
+	// not only the first time in the life of the source.
+	auto const silent = QStringLiteral("No position arrives from the position source.");
+	for (int run = 0; run < 2; ++run)
+	{
+		display.startUpdates();
+		QTRY_VERIFY(receiver.server.hasPendingConnections());
+		QVERIFY(receiver.accept());
+		QTRY_COMPARE_WITH_TIMEOUT(display.unavailableReason(), silent, 10000);
+		display.stopUpdates();
+		QVERIFY(display.unavailableReason().isEmpty());
+		receiver.drop();
+	}
+
 	Settings::getInstance().setPositionSource({});
 	NmeaSourceSettings{}.save();
 }

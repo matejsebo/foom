@@ -236,6 +236,11 @@ void GPSDisplay::startUpdates()
 	{
 		checkGPSEnabled();
 		source->startUpdates();
+		// foom: Qt's NMEA source signals its timeout once until a position
+		// has come, also over a stop and a new start. So that a source which
+		// is silent again is named again, the display waits itself: as long
+		// as the source does, two update intervals, and half a second more.
+		silence_timer.start(qMax(2000, 2 * source->updateInterval()) + 500, this);
 	}
 #endif
 }
@@ -251,6 +256,7 @@ void GPSDisplay::stopUpdates()
 		has_raw_gps_coord = false;  // foom
 	}
 	updates_started = false;  // foom
+	silence_timer.stop();  // foom
 	updateUnavailableReason();
 #endif
 }
@@ -527,6 +533,10 @@ void GPSDisplay::timerEvent(QTimerEvent* e)
 		}
 		updateMapWidget();
 	}
+	else if (e->timerId() == silence_timer.timerId())  // foom
+	{
+		updateTimeout();
+	}
 }
 
 
@@ -534,6 +544,7 @@ void GPSDisplay::positionUpdated(const QGeoPositionInfo& info)
 {
 #if defined(QT_POSITIONING_LIB)
 	checkSentenceLog();  // foom
+	silence_timer.stop();  // foom
 	// foom: a position came, so what the source reported before is over
 	source_error = -1;
 	update_timed_out = false;
@@ -614,6 +625,7 @@ void GPSDisplay::error()
 void GPSDisplay::updateTimeout()
 {
 	checkSentenceLog();  // foom
+	silence_timer.stop();  // foom
 	// Lost satellite fix
 	if (!tracking_lost)
 	{

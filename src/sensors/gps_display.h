@@ -23,6 +23,7 @@
 #define OPENORIENTEERING_GPS_DISPLAY_H
 
 #include <QtGlobal>
+#include <QBasicTimer>  // foom
 #include <QObject>
 #include <QString>
 
@@ -254,6 +255,7 @@ private:
 	int source_error = -1;                   // foom: the error which the source reported last, or -1
 	bool updates_started = false;            // foom
 	bool update_timed_out = false;           // foom
+	QBasicTimer silence_timer;               // foom: runs from the start of the updates until a position or a timeout comes
 };
 
 
