@@ -699,7 +699,7 @@ bool MainWindow::event(QEvent* event)
 		
 	case QEvent::Resize:
 		if (toast)
-			toast->adjustPosition(frameGeometry());
+			toast->adjustPosition(rect());  // foom: in the window's own coordinates, was frameGeometry()
 		break;
 		
 	default:

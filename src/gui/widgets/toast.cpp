@@ -83,7 +83,7 @@ void Toast::showText(const QString& text, int timeout)
 	label->setText(text);
 	adjustSize();
 	if (!isWindow())
-		adjustPosition(window()->frameGeometry());
+		adjustPosition(parentWidget()->rect());  // foom: in the parent's own coordinates, was window()->frameGeometry()
 	show();
 	raise();
 	startTimer(timeout);

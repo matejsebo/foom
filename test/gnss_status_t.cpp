@@ -737,6 +737,11 @@ void GnssStatusTest::mobileTest()
 	// The message which stands for the status bar says why no position comes.
 	receiver.send(noFix("101500.00"));
 	QTRY_COMPARE(toast->text(), QStringLiteral("The receiver has no fix."));
+	// It lies inside the window, and stays there when the window gets another size.
+	QVERIFY2(inWindow(), qPrintable(QStringLiteral("%1 %2 in %3 x %4").arg(toast->x()).arg(toast->y()).arg(window->width()).arg(window->height())));
+	window->resize(420, 640);
+	QCoreApplication::processEvents();
+	QVERIFY2(inWindow(), qPrintable(QStringLiteral("%1 %2 in %3 x %4").arg(toast->x()).arg(toast->y()).arg(window->width()).arg(window->height())));
 	auto const address = receiver.address();
 	receiver.send(rmc("101501.00") + gga("101501.00"));
 	QTRY_VERIFY(editor->gpsDisplay()->hasValidPosition());
