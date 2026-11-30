@@ -35,8 +35,13 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QIODevice>
+#include <QImage>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QList>
 #include <QLocale>
 #include <QMetaObject>
+#include <QPixmap>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -303,6 +308,78 @@ private slots:
 			QVERIFY(nearTo(coords[3], 5.0, 5.0) || nearTo(coords[3], 5.0, -5.0));
 			QVERIFY(nearTo(coords[9], 5.0, -coords[3].y()));
 			QVERIFY(coords[0].isCurveStart() && coords[3].isCurveStart() && coords[6].isCurveStart() && coords[9].isCurveStart());
+		}
+		editor.editor->setTool(nullptr);
+	}
+
+	/**
+	 * The design notes, "Numeric entry bar": Return in a field adds the vertex
+	 * and goes no further, so the tool does not take it as its own key.
+	 */
+	void numericEntryReturnKey()
+	{
+		BasicMap map;
+		Editor editor(map.map);
+		auto* bar = editor.editor->numericEntryBar();
+		QVERIFY(bar);
+		auto const edits = bar->findChildren<QLineEdit*>();
+		QCOMPARE(edits.size(), 2);
+		auto* part = map.map->getCurrentPart();
+		editor.editor->getSymbolWidget()->selectSingleSymbol(map.line);
+		bar->setMode(NumericEntryBar::Position);
+		auto const enter = [bar, &edits](const char* first, const char* second) {
+			bar->setValues(QString::fromLatin1(first), QString::fromLatin1(second));
+			QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+			QCoreApplication::sendEvent(edits.back(), &press);
+			QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+			QCoreApplication::sendEvent(edits.back(), &release);
+		};
+		MapCoordF reference;
+
+		// The rectangle tool, to which Return says that the shape is finished.
+		editor.editor->setTool(new DrawRectangleTool(editor.editor, nullptr, false));
+		auto* tool = editor.editor->getTool();
+		QVERIFY(tool && tool->acceptsNumericVertices());
+		enter("40", "40");
+		QVERIFY(tool->editingInProgress());
+		enter("60", "40");
+		QVERIFY(tool->editingInProgress());
+		QCOMPARE(part->getNumObjects(), 0);
+		QVERIFY(tool->numericReferenceVertex(reference));
+		QVERIFY2(std::abs(reference.x() - 60.0) < 0.0011 && std::abs(reference.y() + 40.0) < 0.0011,
+		         qPrintable(QString::fromLatin1("%1 %2").arg(reference.x()).arg(reference.y())));
+		enter("60", "30");
+		QVERIFY(tool->editingInProgress());
+		QCOMPARE(part->getNumObjects(), 0);
+		QTest::keyClick(editor.map_widget, Qt::Key_Return);
+		QVERIFY(!tool->editingInProgress());
+		QCOMPARE(part->getNumObjects(), 1);
+		QCOMPARE(int(part->getObject(0)->getRawCoordinateVector().size()), 5);
+		editor.editor->setTool(nullptr);
+
+		// The path tool, to which Return says the same.
+		editor.editor->setTool(new DrawPathTool(editor.editor, nullptr, false, true));
+		tool = editor.editor->getTool();
+		QVERIFY(tool && tool->acceptsNumericVertices());
+		enter("0", "0");
+		QVERIFY(tool->editingInProgress());
+		enter("30", "0");
+		QVERIFY(tool->editingInProgress());
+		enter("30", "30");
+		QVERIFY(tool->editingInProgress());
+		QCOMPARE(part->getNumObjects(), 1);
+		QVERIFY(tool->numericReferenceVertex(reference));
+		QVERIFY2(std::abs(reference.x() - 30.0) < 0.0011 && std::abs(reference.y() + 30.0) < 0.0011,
+		         qPrintable(QString::fromLatin1("%1 %2").arg(reference.x()).arg(reference.y())));
+		QTest::keyClick(editor.map_widget, Qt::Key_Return, Qt::ControlModifier);
+		QVERIFY(!tool->editingInProgress());
+		QCOMPARE(part->getNumObjects(), 2);
+		{
+			auto const& coords = part->getObject(1)->getRawCoordinateVector();
+			QCOMPARE(int(coords.size()), 3);
+			QVERIFY(nearTo(coords[0], 0.0, 0.0));
+			QVERIFY(nearTo(coords[1], 30.0, 0.0));
+			QVERIFY(nearTo(coords[2], 30.0, -30.0));
 		}
 		editor.editor->setTool(nullptr);
 	}

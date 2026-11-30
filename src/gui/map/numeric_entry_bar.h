@@ -29,6 +29,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -87,6 +88,10 @@ public:
 public slots:
 	/** Passes the entered vertex to the active tool. Returns false, after a status bar message, when it cannot. */
 	bool accept();
+
+protected:
+	/** Return in a field adds the vertex; the key goes no further. */
+	bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
 	void updateForMode();

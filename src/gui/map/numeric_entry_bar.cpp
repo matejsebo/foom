@@ -25,6 +25,8 @@
 #include <QtMath>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -66,8 +68,8 @@ NumericEntryBar::NumericEntryBar(MapEditorController* editor, QWidget* parent)
 	addWidget(add_button);
 	
 	connect(mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &NumericEntryBar::updateForMode);
-	connect(first_edit, &QLineEdit::returnPressed, this, &NumericEntryBar::accept);
-	connect(second_edit, &QLineEdit::returnPressed, this, &NumericEntryBar::accept);
+	first_edit->installEventFilter(this);
+	second_edit->installEventFilter(this);
 	connect(add_button, &QPushButton::clicked, this, &NumericEntryBar::accept);
 	connect(editor, &MapEditorController::toolChanged, this, &NumericEntryBar::toolChanged);
 	updateForMode();
@@ -165,6 +167,25 @@ bool NumericEntryBar::accept()
 	}
 	tool->acceptNumericVertex(vertex);
 	return true;
+}
+
+bool NumericEntryBar::eventFilter(QObject* watched, QEvent* event)
+{
+	// A line edit leaves a press of Return unused, so that a dialog can take
+	// it. Here it would go on to the window and to the drawing tool, to which
+	// Return says that the shape is finished.
+	if ((watched == first_edit || watched == second_edit)
+	    && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease))
+	{
+		auto const key = static_cast<QKeyEvent*>(event)->key();
+		if (key == Qt::Key_Return || key == Qt::Key_Enter)
+		{
+			if (event->type() == QEvent::KeyPress)
+				accept();
+			return true;
+		}
+	}
+	return QToolBar::eventFilter(watched, event);
 }
 
 void NumericEntryBar::updateForMode()
