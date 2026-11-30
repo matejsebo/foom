@@ -61,16 +61,19 @@
 #include <QTemporaryDir>
 
 #include "global.h"
+#include "test_config.h"
 #include "core/map.h"
 #include "core/map_color.h"
 #include "core/map_coord.h"
 #include "core/objects/object.h"
+#include "core/objects/text_object.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "course/course_data.h"
 #include "course/course_description.h"
 #include "course/course_description_sheet.h"
 #include "course/course_storage.h"
+#include "course/course_symbols.h"
 #include "fileformats/file_import_export.h"
 #include "fileformats/xml_file_format.h"
 #include "gui/main_window.h"
@@ -169,6 +172,12 @@ void fillMap(Map& map)
 	changeCourseData(map, data);
 }
 
+/// Upstream's symbol set in the source folder.
+QString setPath()
+{
+	return QDir(QString::fromUtf8(MAPPER_TEST_SOURCE_DIR)).absoluteFilePath(QStringLiteral("../symbol sets/10000/Course_Design_10000.omap"));
+}
+
 QStringList namesOf(const std::vector<CourseDescriptionSheet>& sheets)
 {
 	QStringList names;
@@ -262,6 +271,7 @@ Q_OBJECT
 private slots:
 	void initTestCase();
 	void sheetsTest();
+	void headFitsTest();
 	void drawingTest();
 	void imageTest();
 	void pdfTest();
@@ -315,6 +325,78 @@ void CourseDescriptionSheetTest::sheetsTest()
 	QCOMPARE(courseDescriptionCopies(QSizeF(190.0, 277.0), QSizeF(51.0, 36.0)), QSize(3, 6));
 	QCOMPARE(courseDescriptionCopies(QSizeF(190.0, 277.0), QSizeF(92.5, 277.0)), QSize(2, 1));
 	QCOMPARE(courseDescriptionCopies(QSizeF(190.0, 277.0), QSizeF(200.0, 300.0)), QSize(1, 1));
+}
+
+
+/// A text of the head which is wider than its cells is made smaller, also when the map's symbols draw it.
+void CourseDescriptionSheetTest::headFitsTest()
+{
+	Map map;
+	fillMap(map);
+	QVERIFY(addCourseSymbols(map, setPath()).loaded);
+	auto const long_name = QStringLiteral("Thorn Yard Relay");
+	auto data = map.courseData();
+	data.courses.push_back(courseOf("Thorn Yard Relay", "S1 31 32 F1"));
+	changeCourseData(map, data);
+	data = map.courseData();
+
+	// The text object of a text of the head, and the width of its cells.
+	struct Head
+	{
+		TextObject* object = nullptr;
+		double width = 0.0;
+	};
+	auto const headOf = [](CourseDescriptionSheetDrawing& drawing, const QString& text) {
+		Head head;
+		for (auto const& layout_text : drawing.description.layouts.front().texts)
+		{
+			if (layout_text.text == text)
+				head.width = layout_text.width;
+		}
+		for (auto const& object : drawing.description.objects)
+		{
+			if (object->getType() == Object::Text && object->asText()->getText() == text)
+				head.object = object->asText();
+		}
+		if (head.object)
+			head.object->update();
+		return head;
+	};
+
+	// The course X has no class, so its own name stands in the head.
+	auto sheets = courseDescriptionSheets(data, { QStringLiteral("X") });
+	QCOMPARE(int(sheets.size()), 1);
+	auto short_drawing = drawCourseDescriptionSheet(map, data, sheets[0], {});
+	QVERIFY(short_drawing.drawn);
+	QVERIFY(!short_drawing.description.plain.front());
+	auto const short_head = headOf(short_drawing, QStringLiteral("X"));
+	QVERIFY(short_head.object && short_head.width > 0.0);
+
+	sheets = courseDescriptionSheets(data, { long_name });
+	QCOMPARE(int(sheets.size()), 1);
+	auto long_drawing = drawCourseDescriptionSheet(map, data, sheets[0], {});
+	QVERIFY(long_drawing.drawn);
+	auto const long_head = headOf(long_drawing, long_name);
+	QVERIFY(long_head.object && long_head.width > 0.0);
+	QCOMPARE(long_head.width, short_head.width);
+
+	// The name as the symbol of the short name would draw it is wider than the cells.
+	TextObject natural(short_head.object->getSymbol());
+	natural.setAnchorPosition(MapCoordF(0.0, 0.0));
+	natural.setHorizontalAlignment(TextObject::AlignHCenter);
+	natural.setVerticalAlignment(TextObject::AlignBaseline);
+	natural.setText(long_name);
+	natural.update();
+	if (natural.getExtent().width() <= long_head.width)
+		QSKIP("The font of this platform gives the text no width.");
+
+	QVERIFY2(long_head.object->getExtent().width() <= long_head.width,
+	         qPrintable(QStringLiteral("%1 mm in %2 mm").arg(long_head.object->getExtent().width()).arg(long_head.width)));
+	// Not smaller than it has to be: it fills more than half of its cells.
+	QVERIFY(long_head.object->getExtent().width() > long_head.width / 2);
+	// A name which fits is drawn as large as ever.
+	QVERIFY(short_head.object->getExtent().width() < short_head.width);
+	QVERIFY(long_head.object->getSymbol() != short_head.object->getSymbol());
 }
 
 

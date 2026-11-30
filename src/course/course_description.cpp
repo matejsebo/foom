@@ -498,6 +498,14 @@ public:
 		return symbol;
 	}
 	
+	/// A copy of a symbol which is scaled once more; the drawing keeps it.
+	const Symbol* scaledCopy(const Symbol& symbol, double factor)
+	{
+		copies.push_back(duplicate(symbol));
+		copies.back()->scale(factor);
+		return copies.back().get();
+	}
+	
 private:
 	const Map& map;
 	const double scale;
@@ -1154,6 +1162,19 @@ void addDescriptionAt(CourseDescriptionDrawing& drawing, ScaledSymbols& symbols,
 				object->setHorizontalAlignment(left_aligned ? TextObject::AlignLeft : TextObject::AlignHCenter);
 				object->setVerticalAlignment(TextObject::AlignBaseline);
 				object->setText(text.text);
+				// A text which runs over the rules of its cells is made smaller, until a fifth of a box is to spare.
+				// One which fills its cells, or touches their rules, is left as the symbol draws it.
+				auto const room = text.width - 0.2 * box;
+				auto limit = text.width + 0.05 * box;
+				for (int attempt = 0; attempt < 3 && text.width > 0 && room > 0; ++attempt)
+				{
+					object->update();
+					auto const width = object->getExtent().width();
+					if (!(width > limit))
+						break;
+					object->setSymbol(symbols.scaledCopy(*object->getSymbol(), room / width), true);
+					limit = room;
+				}
 				if (in_text)
 				{
 					object->update();

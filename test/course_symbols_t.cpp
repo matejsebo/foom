@@ -764,9 +764,14 @@ void CourseSymbolsTest::courseTest()
 	QVERIFY(counts[19003] >= 1);
 	QCOMPARE(counts[19004], 1);
 	QCOMPARE(counts[19005], 1);
-	// Every object is of a symbol of the map.
+	// Every object is of a symbol of the map, or of the copy which the drawing makes
+	// for a text which is wider than its cells (the font of the platform says which are).
 	for (auto const& object : description.objects)
-		QVERIFY(map.findSymbolIndex(object->getSymbol()) >= 0);
+	{
+		auto const* symbol = object->getSymbol();
+		auto const copied = std::any_of(begin(description.symbols), end(description.symbols), [symbol](auto const& copy) { return copy.get() == symbol; });
+		QVERIFY(map.findSymbolIndex(symbol) >= 0 || (copied && symbol->getType() == Symbol::Text));
+	}
 	
 	// The lists of the dock.
 	CourseWidget widget(&m.map);
