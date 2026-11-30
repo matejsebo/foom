@@ -180,6 +180,13 @@ public:
 	 */
 	void showStatusBarMessageImmediately(const QString& text, int timeout = 0);
 	
+	/**
+	 * foom: Shows a temporary message which status tips neither replace nor
+	 * clear while it stands, so that a message which comes with a click in a
+	 * menu can be read. Any other message replaces it as ever.
+	 */
+	void showStatusBarNotice(const QString& text, int timeout);
+	
 	/** Clears temporary messages set in the status bar with showStatusBarMessage(). */
 	void clearStatusBarMessage();
 	
@@ -550,6 +557,7 @@ private:
 	QAction* settings_act;
 	QAction* close_act;
 	QLabel* status_label;
+	QString status_notice;  // foom: the message of showStatusBarNotice() while it stands
 	Toast* toast = nullptr;
 	
 	std::unique_ptr<MapperServiceProxy> service_proxy;

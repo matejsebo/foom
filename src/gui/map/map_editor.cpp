@@ -1031,7 +1031,7 @@ void MapEditorController::attach(MainWindow* window)
 		});
 		connect(gps_display, &GPSDisplay::unavailableReasonChanged, this, [this, shown = QString()](const QString& reason) mutable {  // foom: why no position comes
 			if (!reason.isEmpty())
-				this->window->showStatusBarMessage(reason, 10000);
+				this->window->showStatusBarNotice(reason, 10000);
 			else if (!mobile_mode && !shown.isEmpty() && this->window->statusBar()->currentMessage() == shown)
 				this->window->clearStatusBarMessage();
 			shown = reason;

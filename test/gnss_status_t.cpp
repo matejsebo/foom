@@ -37,7 +37,9 @@
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QStaticPlugin>
+#include <QPoint>
 #include <QStatusBar>
+#include <QStatusTipEvent>
 #include <QString>
 #include <QStringList>
 #include <QTcpServer>
@@ -619,9 +621,24 @@ void GnssStatusTest::editorTest()
 	// The status bar says why no position comes.
 	receiver.send(noFix("101500.00"));
 	QTRY_COMPARE(message(), no_fix);
+	// The reason stays while a status tip comes and goes, as when the mouse
+	// crosses a button of a tool bar after the click in the menu.
+	auto const tip = [window](const QString& text) {
+		QStatusTipEvent event(text);
+		QCoreApplication::sendEvent(window, &event);
+	};
+	tip(QStringLiteral("A status tip"));
+	QCOMPARE(message(), no_fix);
+	tip({});
+	QCOMPARE(message(), no_fix);
 	// A position: the message is taken away.
 	receiver.send(rmc("101501.00") + gga("101501.00"));
 	QTRY_VERIFY(display->hasValidPosition());
+	QCOMPARE(message(), QString{});
+	// Without a reason status tips are shown as ever.
+	tip(QStringLiteral("A status tip"));
+	QCOMPARE(message(), QStringLiteral("A status tip"));
+	tip({});
 	QCOMPARE(message(), QString{});
 
 	// A message of something else is left alone when the reason goes.
@@ -686,6 +703,15 @@ void GnssStatusTest::mobileTest()
 	QVERIFY(editor->isInMobileMode());
 	auto* toast = window->findChild<Toast*>();
 	QVERIFY(toast);
+	// The window lies away from the origin of the screen.
+	window->setAttribute(Qt::WA_DontShowOnScreen);
+	window->setGeometry(300, 200, 520, 800);
+	window->show();
+	QCoreApplication::processEvents();
+	QCOMPARE(window->geometry().topLeft(), QPoint(300, 200));
+	auto const inWindow = [window, toast]() {
+		return toast->isVisible() && window->rect().contains(toast->geometry());
+	};
 	auto* display_act = editor->getAction("gpsdisplay");
 	QVERIFY(display_act);
 

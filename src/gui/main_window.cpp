@@ -134,6 +134,8 @@ MainWindow::MainWindow(bool as_main_window, QWidget* parent, Qt::WindowFlags fla
 	// it stays hidden until the message goes.
 	connect(statusBar(), &QStatusBar::messageChanged, status_label, [this](const QString& message) {
 		status_label->setVisible(message.isEmpty());
+		if (message != status_notice)
+			status_notice.clear();
 	});
 	statusBar()->setSizeGripEnabled(as_main_window);
 	updateToastEnabled();
@@ -639,6 +641,13 @@ void MainWindow::showStatusBarMessageImmediately(const QString& text, int timeou
 	QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 100 /* ms */);
 }
 
+// foom
+void MainWindow::showStatusBarNotice(const QString& text, int timeout)
+{
+	showStatusBarMessage(text, timeout);
+	status_notice = toast ? QString{} : text;
+}
+
 void MainWindow::clearStatusBarMessage()
 {
 	if (toast)
@@ -680,6 +689,12 @@ bool MainWindow::event(QEvent* event)
 	case QEvent::ShortcutOverride:
 		if (shortcutsBlocked())
 			event->accept();
+		break;
+		
+	case QEvent::StatusTip:
+		// foom: a notice is neither replaced nor cleared by a status tip.
+		if (!status_notice.isEmpty() && statusBar()->currentMessage() == status_notice)
+			return true;
 		break;
 		
 	case QEvent::Resize:
