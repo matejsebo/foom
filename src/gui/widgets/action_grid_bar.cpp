@@ -183,7 +183,11 @@ void ActionGridBar::resizeEvent(QResizeEvent* event)
 				if (&item == &other)
 					continue;
 				int resulting_col_other = other.at_end ? (column_count - 1 - other.col) : other.col;
-				if (item.row == other.row && resulting_col == resulting_col_other)
+				// foom: a button which spans rows or columns takes all of its places,
+				// so that a button under a tall one goes to the remaining items.
+				auto const overlap = [](int a, int a_span, int b, int b_span) { return a < b + b_span && b < a + a_span; };
+				if (overlap(item.row, item.row_span, other.row, other.row_span)
+				    && overlap(resulting_col, item.col_span, resulting_col_other, other.col_span))
 				{
 					// Check which item "wins" this spot and which will be hidden
 					if (item.at_end == other.at_end)
