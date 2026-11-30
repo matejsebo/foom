@@ -643,6 +643,63 @@ private slots:
 		QCOMPARE(QColor(image.pixel(50, 50)).rgb(), QColor(Qt::white).rgb());
 	}
 
+	/// A sketch which is drawn behind the map is covered by the map's objects
+	/// also under the overprinting simulation, which multiplies the separations
+	/// onto what it finds: on screen, and in a print with the sketch shown.
+	void overprintingSimulationBehindTest()
+	{
+		Map map;
+		map.setScaleDenominator(10000);
+		auto* green = addGreenField(map);
+		green->setSpotColorName(QStringLiteral("GREEN"));
+		strokeAlong(map, 5, 35, 0, 2);
+
+		auto const screen = [&map]() {
+			QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+			image.fill(QColor(Qt::white));
+			QPainter painter(&image);
+			painter.scale(5, 5);
+			RenderConfig config = { map, QRectF(0, 0, 40, 20), 5, RenderConfig::Screen | RenderConfig::HelperSymbols, 1.0 };
+			map.drawOverprintingSimulation(&painter, config);
+			painter.end();
+			return image;
+		};
+		MapPrinter printer(map, nullptr);
+		printer.setTarget(MapPrinter::imageTarget());
+		printer.setResolution(127);  // 5 pixels per mm
+		printer.setPrintArea(QRectF(0, 0, 40, 20));
+		printer.setMode(MapPrinterOptions::Raster);
+		printer.setSimulateOverprinting(true);
+		printer.setPrintSketch(true);
+		QVERIFY(printer.getOptions().mode == MapPrinterOptions::Raster && printer.getOptions().simulate_overprinting);
+		auto const page = [&printer]() {
+			QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+			image.fill(QColor(Qt::white));
+			QPainter painter(&image);
+			printer.drawPage(&painter, printer.getPrintArea(), &image, RenderConfig::NoOptions);
+			painter.end();
+			return image;
+		};
+
+		for (auto const behind : { false, true })
+		{
+			setSketchDrawnBehind(map, behind);
+			for (auto const& image : { screen(), page() })
+			{
+				// The stroke in red beside the field, where nothing covers it.
+				QCOMPARE(QColor(image.pixel(40, 50)).rgb(), QColor(255, 0, 0).rgb());
+				// The field in its colour away from the stroke.
+				auto const field = QColor(image.pixel(100, 25));
+				QVERIFY(field.green() > 200 && field.red() < 50);
+				// Where the stroke crosses the field: the stroke above, the field's own colour behind.
+				if (behind)
+					QCOMPARE(QColor(image.pixel(100, 50)).rgb(), field.rgb());
+				else
+					QCOMPARE(QColor(image.pixel(100, 50)).rgb(), QColor(255, 0, 0).rgb());
+			}
+		}
+	}
+
 	/// Seen on 2026-11-23: the legibility markers, in a part with the role
 	/// issues and in a colour which is no spot colour, were not drawn with the
 	/// overprinting simulation on. the design notes,

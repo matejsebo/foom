@@ -272,6 +272,21 @@ public:
 	 * @param config  The rendering configuration
 	 */
 	void drawOverprintingSimulation(QPainter* painter, const RenderConfig& config);
+
+	/**
+	 * foom: Draws, with the given function, what lies behind the map, and
+	 * leaves out of it what the map's objects cover.
+	 *
+	 * The overprinting simulation multiplies the separations onto what it
+	 * finds, so what is drawn before it shows through the map. Drawn with this
+	 * function first, it is covered as by a drawing without the simulation.
+	 *
+	 * @param painter Must be a QPainter on a QImage.
+	 * @param config  The rendering configuration of the map.
+	 * @param draw_behind Draws with the painter it is given, which has the
+	 *                transformation and the render hints of painter.
+	 */
+	void drawCoveredByMap(QPainter* painter, const RenderConfig& config, const std::function<void(QPainter*)>& draw_behind);
 	
 	/**
 	 * Draws the separation for a particular spot color for the part of the

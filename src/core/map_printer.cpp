@@ -1163,11 +1163,16 @@ void MapPrinter::drawPage(
 		// foom: the sketch on request, behind or above the map as on screen
 		auto const sketch = options.show_sketch ? printableSketch(map) : std::unique_ptr<Map>{};
 		auto const sketch_behind = sketch && sketchDrawnBehind(map);
-		auto const drawSketch = [&sketch, &config, map_painter]() {
+		auto const drawSketchWith = [&sketch, &config](QPainter* sketch_painter) {
 			RenderConfig sketch_config = { *sketch, config.bounding_box, config.scaling, config.options | RenderConfig::HelperSymbols, config.opacity };
-			sketch->draw(map_painter, sketch_config);
+			sketch->draw(sketch_painter, sketch_config);
 		};
-		if (sketch_behind)
+		auto const drawSketch = [&drawSketchWith, map_painter]() { drawSketchWith(map_painter); };
+		// The overprinting simulation multiplies onto what it finds, so the
+		// sketch behind it is drawn without what the map covers.
+		if (sketch_behind && rasterModeSelected() && options.simulate_overprinting)
+			map.drawCoveredByMap(map_painter, config, drawSketchWith);
+		else if (sketch_behind)
 			drawSketch();
 		
 		if (rasterModeSelected() && options.simulate_overprinting)

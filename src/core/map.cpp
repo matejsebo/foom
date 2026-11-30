@@ -54,6 +54,7 @@
 #include "core/objects/object.h"
 #include "core/objects/object_operations.h"
 #include "core/renderables/renderable.h"
+#include "sketch/sketch.h"  // foom
 #include "core/symbols/combined_symbol.h"
 #include "core/symbols/image_symbol.h"  // foom
 #include "core/symbols/line_symbol.h"
@@ -430,7 +431,9 @@ void colorPlacesShifted(Map& map)
  * Seen on 2026-11-22: strokes were not drawn on the example map forest sample.omap; on
  * 2026-11-23 the legibility markers.
  */
-void drawProcessHelpers(const Map& map, QPainter* painter, const RenderConfig& config)
+enum class HelperPass { All, Sketch, AllButSketch };
+
+void drawProcessHelpers(const Map& map, QPainter* painter, const RenderConfig& config, HelperPass pass = HelperPass::All)
 {
 	auto const with_helpers = config.testFlag(RenderConfig::HelperSymbols);
 	std::vector<const Object*> helpers;
@@ -439,6 +442,9 @@ void drawProcessHelpers(const Map& map, QPainter* painter, const RenderConfig& c
 		auto const* part = map.getPart(std::size_t(p));
 		auto const issues = part->role() == MapPart::Role::Issues;
 		if ((!issues && !with_helpers) || !part->isVisible())
+			continue;
+		auto const sketch = part->role() == MapPart::Role::Sketch;
+		if ((pass == HelperPass::Sketch && !sketch) || (pass == HelperPass::AllButSketch && sketch))
 			continue;
 		for (int i = 0; i < part->getNumObjects(); ++i)
 		{
@@ -916,9 +922,59 @@ void Map::drawOverprintingSimulation(QPainter* painter, const RenderConfig& conf
 	
 	// The actual drawing
 	drawImages(painter, config, false);  // foom
+	// foom: A sketch which is drawn behind the map is covered by the map's
+	// objects, as without the simulation.
+	auto const sketch_behind = config.testFlag(RenderConfig::HelperSymbols) && sketchDrawnBehind(*this);
+	if (sketch_behind)
+	{
+		drawCoveredByMap(painter, config, [this, &config](QPainter* behind_painter) {
+			drawProcessHelpers(*this, behind_painter, config, HelperPass::Sketch);
+		});
+	}
 	renderables->drawOverprintingSimulation(painter, config);
-	drawProcessHelpers(*this, painter, config);  // foom
+	drawProcessHelpers(*this, painter, config, sketch_behind ? HelperPass::AllButSketch : HelperPass::All);  // foom
 	drawImages(painter, config, true);  // foom
+}
+
+// foom
+void Map::drawCoveredByMap(QPainter* painter, const RenderConfig& config, const std::function<void(QPainter*)>& draw_behind)
+{
+	// Update the renderables of all objects marked as dirty
+	updateObjects();
+
+	auto const size = QSize(painter->device()->width(), painter->device()->height());
+	QImage behind(size, QImage::Format_ARGB32_Premultiplied);
+	behind.fill(Qt::GlobalColor(Qt::transparent));
+	{
+		QPainter behind_painter(&behind);
+		behind_painter.setRenderHints(painter->renderHints());
+		behind_painter.setWorldTransform(painter->worldTransform(), false);
+		draw_behind(&behind_painter);
+	}
+
+	// What the map covers: the map as it is drawn without the simulation,
+	// without the objects of helper symbols, which are no part of it.
+	QImage cover(size, QImage::Format_ARGB32_Premultiplied);
+	cover.fill(Qt::GlobalColor(Qt::transparent));
+	{
+		QPainter cover_painter(&cover);
+		cover_painter.setRenderHints(painter->renderHints());
+		cover_painter.setWorldTransform(painter->worldTransform(), false);
+		auto cover_config = config;
+		cover_config.options &= ~int(RenderConfig::HelperSymbols);
+		cover_config.opacity = 1.0;
+		renderables->draw(&cover_painter, cover_config);
+	}
+	{
+		QPainter behind_painter(&behind);
+		behind_painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+		behind_painter.drawImage(0, 0, cover);
+	}
+
+	painter->save();
+	painter->resetTransform();
+	painter->drawImage(0, 0, behind);
+	painter->restore();
 }
 
 void Map::drawColorSeparation(QPainter* painter, const RenderConfig& config, const MapColor* spot_color, bool use_color)
