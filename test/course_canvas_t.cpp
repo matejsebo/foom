@@ -498,9 +498,40 @@ void CourseCanvasTest::dialogTest()
 	dialog.setCurrentCanvas(0);
 	QCOMPARE(scale->value(), 0);
 	QCOMPARE(extent->currentIndex(), 0);
-	QCOMPARE(symbols->item(1)->checkState(), Qt::Unchecked);
 	QCOMPARE(courses->item(1)->checkState(), Qt::Checked);
 	QCOMPARE(dialog.canvases().canvases[1].scale, 5000u);
+	// A symbol which the canvases use is half checked on a canvas which prints it;
+	// one which they do not use is not checked.
+	QCOMPARE(symbols->item(1)->checkState(), Qt::PartiallyChecked);
+	QCOMPARE(symbols->item(0)->checkState(), Qt::Unchecked);
+	// Used, and not hidden on this canvas.
+	symbols->item(0)->setCheckState(Qt::PartiallyChecked);
+	QCOMPARE(dialog.canvases().used_symbols, (QStringList{ QStringLiteral("704.000"), QStringLiteral("703.000") }));
+	QVERIFY(dialog.canvases().canvases[0].hidden_symbols.isEmpty());
+	QCOMPARE(dialog.canvases().canvases[1].hidden_symbols, QStringList{ QStringLiteral("704.000") });
+	dialog.setCurrentCanvas(1);
+	QCOMPARE(symbols->item(0)->checkState(), Qt::PartiallyChecked);
+	QCOMPARE(symbols->item(1)->checkState(), Qt::Checked);
+	{
+		// Both stay through the record of the canvases.
+		CourseCanvases read;
+		QVERIFY(canvasesFromOcdXml(canvasesToOcdXml(dialog.canvases()).toUtf8(), read));
+		QCOMPARE(read.used_symbols, dialog.canvases().used_symbols);
+		QVERIFY(read.canvases[0].hidden_symbols.isEmpty());
+		QCOMPARE(read.canvases[1].hidden_symbols, QStringList{ QStringLiteral("704.000") });
+	}
+	// Not used any more: no canvas hides it then.
+	dialog.setCurrentCanvas(0);
+	symbols->item(1)->setCheckState(Qt::Unchecked);
+	QCOMPARE(dialog.canvases().used_symbols, QStringList{ QStringLiteral("703.000") });
+	QVERIFY(dialog.canvases().canvases[1].hidden_symbols.isEmpty());
+	dialog.setCurrentCanvas(1);
+	QCOMPARE(symbols->item(1)->checkState(), Qt::Unchecked);
+	symbols->item(1)->setCheckState(Qt::Checked);
+	QCOMPARE(dialog.canvases().used_symbols, (QStringList{ QStringLiteral("703.000"), QStringLiteral("704.000") }));
+	dialog.setCurrentCanvas(0);
+	// The rows have the number of the symbol's objects.
+	QVERIFY2(symbols->item(0)->text().contains(QLatin1String("(0 ")), qPrintable(symbols->item(0)->text()));
 
 	// (3)
 	QVERIFY(dialog.renameCanvas(1, QStringLiteral("C")));
@@ -521,6 +552,10 @@ void CourseCanvasTest::dialogTest()
 	QCOMPARE(second.findChild<QComboBox*>(QStringLiteral("canvas-extent"))->currentText(), QStringLiteral("Sheet"));
 	QVERIFY(second.findChild<QCheckBox*>(QStringLiteral("canvases-active"))->isChecked());
 	QVERIFY(second.canvases() == data.canvases);
+	// The symbol which is used and which no canvas hides is shown as used.
+	QCOMPARE(second.canvases().used_symbols, (QStringList{ QStringLiteral("703.000"), QStringLiteral("704.000") }));
+	QCOMPARE(second.findChild<QListWidget*>(QStringLiteral("canvas-symbols"))->item(0)->checkState(), Qt::PartiallyChecked);
+	QCOMPARE(second.findChild<QListWidget*>(QStringLiteral("canvas-symbols"))->item(1)->checkState(), Qt::Checked);
 
 	CourseMapsDialog maps(&map, QStringLiteral("C:/out"));
 	auto* by_canvases = maps.findChild<QCheckBox*>(QStringLiteral("course-maps-canvases"));

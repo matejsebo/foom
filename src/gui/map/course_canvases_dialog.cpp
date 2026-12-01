@@ -36,6 +36,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHash>
+#include <QIcon>
 #include <QHBoxLayout>
 #include <QIODevice>
 #include <QInputDialog>
@@ -45,6 +47,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
@@ -55,7 +58,9 @@
 #include "core/background_extents.h"
 #include "core/extents.h"
 #include "core/map.h"
+#include "core/map_part.h"
 #include "core/map_printer.h"
+#include "core/objects/object.h"
 #include "core/symbols/symbol.h"
 #include "course/course_data.h"
 #include "course/course_parts.h"
@@ -176,15 +181,25 @@ CourseCanvasesDialog::CourseCanvasesDialog(const Map* map, QWidget* parent)
 	}
 	symbol_list = new QListWidget();
 	symbol_list->setObjectName(QStringLiteral("canvas-symbols"));
-	symbol_list->setToolTip(tr("The course symbols which are checked are not printed on the maps of this canvas."));
+	symbol_list->setToolTip(tr("Half checked: the canvases use the course symbol, and this canvas prints it. Checked: this canvas does not print it. Not checked: the canvases do not use it."));
+	// The objects of every symbol, for the rows.
+	QHash<const Symbol*, int> object_counts;
+	for (int p = 0; p < map->getNumParts(); ++p)
+	{
+		auto const* part = map->getPart(std::size_t(p));
+		for (int o = 0; o < part->getNumObjects(); ++o)
+			++object_counts[part->getObject(o)->getSymbol()];
+	}
 	for (int i = 0; i < map->getNumSymbols(); ++i)
 	{
 		auto const* symbol = map->getSymbol(i);
 		auto const first = symbol->getNumberComponent(0);
 		if (symbol->courseRole() == Symbol::NoCourseRole && (first < 700 || first > 799))
 			continue;
-		auto* item = new QListWidgetItem(symbol->getNumberAsString() + QLatin1Char(' ') + symbol->getPlainTextName(), symbol_list);
-		item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+		auto* item = new QListWidgetItem(tr("%1 (%n object(s))", nullptr, object_counts.value(symbol))
+		                                 .arg(symbol->getNumberAsString() + QLatin1Char(' ') + symbol->getPlainTextName()), symbol_list);
+		item->setIcon(QIcon(QPixmap::fromImage(symbol->getIcon(map))));
+		item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsUserTristate);
 		item->setCheckState(Qt::Unchecked);
 		item->setData(Qt::UserRole, canvasSymbolNumber(first, symbol->getNumberComponent(1)));
 	}
@@ -192,7 +207,7 @@ CourseCanvasesDialog::CourseCanvasesDialog(const Map* map, QWidget* parent)
 	// the design notes, "Canvases: the background maps"
 	template_list = new QListWidget();
 	template_list->setObjectName(QStringLiteral("canvas-templates"));
-	template_list->setToolTip(tr("The background maps which are checked are not printed on the maps of this canvas."));
+	template_list->setToolTip(tr("Half checked: the canvases use the background map, and this canvas prints it. Checked: this canvas does not print it. Not checked: the canvases do not use it."));
 	QStringList template_names;
 	for (int i = 0; i < map->getNumTemplates(); ++i)
 	{
@@ -217,7 +232,7 @@ CourseCanvasesDialog::CourseCanvasesDialog(const Map* map, QWidget* parent)
 	for (auto const& name : template_names)
 	{
 		auto* item = new QListWidgetItem(name, template_list);
-		item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+		item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsUserTristate);
 		item->setCheckState(Qt::Unchecked);
 	}
 
@@ -239,9 +254,9 @@ CourseCanvasesDialog::CourseCanvasesDialog(const Map* map, QWidget* parent)
 	courses_layout->addWidget(new QLabel(tr("Used for:")));
 	courses_layout->addWidget(course_list, 1);
 	auto* symbols_layout = new QVBoxLayout();
-	symbols_layout->addWidget(new QLabel(tr("Hidden course symbols:")));
+	symbols_layout->addWidget(new QLabel(tr("Course symbols, used or hidden:")));
 	symbols_layout->addWidget(symbol_list, 1);
-	symbols_layout->addWidget(new QLabel(tr("Hidden background maps:")));
+	symbols_layout->addWidget(new QLabel(tr("Background maps, used or hidden:")));
 	symbols_layout->addWidget(template_list, 1);
 	lists->addLayout(courses_layout, 1);
 	lists->addLayout(symbols_layout, 1);
@@ -387,12 +402,15 @@ void CourseCanvasesDialog::refreshCanvas()
 	for (int i = 0; i < symbol_list->count(); ++i)
 	{
 		auto* item = symbol_list->item(i);
-		item->setCheckState(canvas.hidden_symbols.contains(item->data(Qt::UserRole).toString()) ? Qt::Checked : Qt::Unchecked);
+		auto const number = item->data(Qt::UserRole).toString();
+		item->setCheckState(canvas.hidden_symbols.contains(number) ? Qt::Checked
+		                    : data.used_symbols.contains(number) ? Qt::PartiallyChecked : Qt::Unchecked);
 	}
 	for (int i = 0; i < template_list->count(); ++i)
 	{
 		auto* item = template_list->item(i);
-		item->setCheckState(canvas.hidden_templates.contains(item->text()) ? Qt::Checked : Qt::Unchecked);
+		item->setCheckState(canvas.hidden_templates.contains(item->text()) ? Qt::Checked
+		                    : data.used_templates.contains(item->text()) ? Qt::PartiallyChecked : Qt::Unchecked);
 	}
 	refreshing = false;
 }
@@ -439,13 +457,19 @@ void CourseCanvasesDialog::symbolChanged(QListWidgetItem* item)
 	auto const number = item->data(Qt::UserRole).toString();
 	auto& hidden = data.canvases[std::size_t(index)].hidden_symbols;
 	hidden.removeAll(number);
-	if (item->checkState() == Qt::Checked)
+	if (item->checkState() == Qt::Unchecked)
 	{
-		hidden.push_back(number);
-		// What a canvas hides is a symbol which the canvases govern.
-		if (!data.used_symbols.contains(number))
-			data.used_symbols.push_back(number);
+		// The canvases do not govern the symbol any more, so none hides it.
+		data.used_symbols.removeAll(number);
+		for (auto& canvas : data.canvases)
+			canvas.hidden_symbols.removeAll(number);
+		return;
 	}
+	if (item->checkState() == Qt::Checked)
+		hidden.push_back(number);
+	// What a canvas hides, or prints as a symbol of the canvases, is a symbol which the canvases govern.
+	if (!data.used_symbols.contains(number))
+		data.used_symbols.push_back(number);
 }
 
 
@@ -458,13 +482,19 @@ void CourseCanvasesDialog::templateChanged(QListWidgetItem* item)
 	auto const name = item->text();
 	auto& hidden = data.canvases[std::size_t(index)].hidden_templates;
 	hidden.removeAll(name);
-	if (item->checkState() == Qt::Checked)
+	if (item->checkState() == Qt::Unchecked)
 	{
-		hidden.push_back(name);
-		// What a canvas hides is a background map which the canvases govern.
-		if (!data.used_templates.contains(name))
-			data.used_templates.push_back(name);
+		// The canvases do not govern the background map any more, so none hides it.
+		data.used_templates.removeAll(name);
+		for (auto& canvas : data.canvases)
+			canvas.hidden_templates.removeAll(name);
+		return;
 	}
+	if (item->checkState() == Qt::Checked)
+		hidden.push_back(name);
+	// What a canvas hides, or prints as a background map of the canvases, is one which the canvases govern.
+	if (!data.used_templates.contains(name))
+		data.used_templates.push_back(name);
 }
 
 

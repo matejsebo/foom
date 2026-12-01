@@ -1716,10 +1716,29 @@ void CourseMapTest::canvasBackgroundTest()
 	QCOMPARE(templates->item(1)->checkState(), Qt::Checked);
 	QCOMPARE(templates->item(2)->checkState(), Qt::Checked);
 	templates->item(0)->setCheckState(Qt::Checked);
-	templates->item(1)->setCheckState(Qt::Unchecked);
+	// Half checked: the canvases use the background map, and this canvas prints it.
+	templates->item(1)->setCheckState(Qt::PartiallyChecked);
 	QCOMPARE(dialog.canvases().canvases[0].hidden_templates, (QStringList{ QStringLiteral("elsewhere.ocd"), QStringLiteral("north.png") }));
 	QVERIFY(dialog.canvases().used_templates.contains(QStringLiteral("north.png")));
 	QVERIFY(dialog.canvases().used_templates.contains(QStringLiteral("south.png")));
+	{
+		// It stays so through the record of the canvases, and a dialog shows it so.
+		CourseCanvases read;
+		QVERIFY(canvasesFromOcdXml(canvasesToOcdXml(dialog.canvases()).toUtf8(), read));
+		QVERIFY(read.used_templates.contains(QStringLiteral("south.png")));
+		QVERIFY(!read.canvases[0].hidden_templates.contains(QStringLiteral("south.png")));
+		auto with_used = map.courseData();
+		with_used.canvases = dialog.canvases();
+		map.setCourseData(with_used);
+		CourseCanvasesDialog again(&map);
+		auto* again_templates = again.findChild<QListWidget*>(QStringLiteral("canvas-templates"));
+		QCOMPARE(again_templates->item(0)->checkState(), Qt::Checked);
+		QCOMPARE(again_templates->item(1)->checkState(), Qt::PartiallyChecked);
+	}
+	// Not checked: the canvases do not use it, and none hides it.
+	templates->item(0)->setCheckState(Qt::Unchecked);
+	QVERIFY(!dialog.canvases().used_templates.contains(QStringLiteral("north.png")));
+	QCOMPARE(dialog.canvases().canvases[0].hidden_templates, QStringList{ QStringLiteral("elsewhere.ocd") });
 }
 
 
