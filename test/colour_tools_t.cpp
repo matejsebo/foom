@@ -504,8 +504,9 @@ void ColourToolsTest::colourNumbers()
 	Map ocd_loaded;
 	QVERIFY(loadOcd(ocd_loaded, ocd));
 	QCOMPARE(ocd_loaded.getNumColors(), 3);
+	// A colour is written with the number it has; one without a number gets the next behind the highest.
 	for (int i = 0; i < 3; ++i)
-		QCOMPARE(ocd_loaded.getColor(i)->getNumber(), i);
+		QCOMPARE(ocd_loaded.getColor(i)->getNumber(), 40 + i);
 }
 
 // Loading through a cross-reference table, Accept (3)
