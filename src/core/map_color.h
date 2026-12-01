@@ -281,6 +281,16 @@ public:
 	/** foom: Sets the colour's OCD number, -1 for none. */
 	void setNumber(int value) { number = value; }
 	
+	/**
+	 * foom: Whether a colour which is not made of spot colours overprints
+	 * what lies below it. Such a colour has no knockout to say it with; OCD
+	 * files have the flag for every colour. Nothing is drawn by it.
+	 */
+	bool getPlainOverprint() const { return plain_overprint; }
+	
+	/** foom: Sets whether a colour which is not made of spot colours overprints. */
+	void setPlainOverprint(bool value) { plain_overprint = value; }
+	
 	
 	/** 
 	 * Returns how the spot color is to be created.
@@ -521,6 +531,7 @@ protected:
 	ColourGroup colour_group;  ///< foom: the stored colour group, Undefined when none is stored
 	BlendMode blend_mode = BlendNormal;  ///< foom
 	int number = -1;  ///< foom: the OCD colour number, -1 for none
+	bool plain_overprint = false;  ///< foom: overprinting of a colour without spot colours
 };
 
 /** Returns true if both MapColor are equal in all components. */

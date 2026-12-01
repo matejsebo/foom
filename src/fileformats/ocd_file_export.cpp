@@ -28,6 +28,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <utility>
 #include <stdexcept>
 #include <type_traits>
@@ -516,7 +517,8 @@ QString stringForColor(int i, const MapColor& color)
 	    << "\tm" << qRound(cmyk.m * 100)
 	    << "\ty" << qRound(cmyk.y * 100)
 	    << "\tk" << qRound(cmyk.k * 100)
-	    << "\to" << (color.getKnockout() ? '0' : '1')
+	    // foom: a colour which is not made of spot colours has no knockout; it says itself whether it overprints.
+	    << "\to" << ((color.getSpotColorMethod() == MapColor::UndefinedMethod ? color.getPlainOverprint() : !color.getKnockout()) ? '1' : '0')
 	    << "\tt" << qRound(color.getOpacity() * 100);
 	if (color.getSpotColorMethod() == MapColor::CustomColor)
 	{
@@ -738,6 +740,7 @@ bool OcdFileExport::exportImplementation()
 	// Check for a necessary offset (and add related warnings early).
 	area_offset = calculateAreaOffset();
 	uses_registration_color = map->isColorUsedByASymbol(map->getRegistrationColor());
+	prepareColourNumbers();  // foom
 	
 	setupFileHeaderGeneric(ocd_version, *file.header());
 	// foom: a course file says so in its header, or else it is taken for a map
@@ -1040,11 +1043,14 @@ void OcdFileExport::exportSetup()
 	}
 	
 	// Map colors
+	// foom: the numbers and the place of the colour of all printing colours are those of
+	// prepareColourNumbers(), which are the counted ones for a map which never was an OCD file.
 	auto num_colors = map->getNumColors();
 	auto begin_of_spot_colors = beginOfSpotColors(map);
-	auto ocd_number = 0;
+	auto colors_written = 0;
 	auto spot_number = 0;
-	if (uses_registration_color)
+	auto registration_written = !uses_registration_color;
+	auto const write_registration = [&]()
 	{
 		SpotColorComponents all_spot_colors;
 		for (int i = 0; i < num_colors; ++i)
@@ -1059,8 +1065,11 @@ void OcdFileExport::exportSetup()
 		MapColor registration_color{*Map::getRegistrationColor()};
 		registration_color.setSpotColorComposition(all_spot_colors);
 		registration_color.setCmyk(all_cmyk);
-		addParameterString(9, stringForColor(ocd_number++, registration_color));
-	}
+		if (!ocd_registration_name.isEmpty())
+			registration_color.setName(ocd_registration_name);
+		addParameterString(9, stringForColor(ocd_registration_number, registration_color));
+		registration_written = true;
+	};
 	
 	for (int i = 0; i < num_colors; ++i)
 	{
@@ -1068,11 +1077,86 @@ void OcdFileExport::exportSetup()
 		if (color->getSpotColorMethod() == MapColor::SpotColor)
 		{
 			addParameterString(10, stringForSpotColor(spot_number++, *color));
-			if (ocd_number >= begin_of_spot_colors)
+			if (i >= begin_of_spot_colors)
 				continue;  // Just a spot color, not a regular map color.
 		}
-		addParameterString(9, stringForColor(ocd_number++, *color));
+		if (!registration_written && colors_written >= ocd_registration_place)
+			write_registration();
+		addParameterString(9, stringForColor(ocd_colour_numbers[std::size_t(i)], *color));
+		++colors_written;
 	}
+	if (!registration_written)
+		write_registration();
+}
+
+
+// foom
+void OcdFileExport::prepareColourNumbers()
+{
+	// the design notes, "The colour table written to OCD files".
+	auto const num_colors = map->getNumColors();
+	// Counted in the order of the table, the colour of all printing colours first.
+	ocd_colour_numbers.resize(std::size_t(num_colors));
+	for (int i = 0; i < num_colors; ++i)
+		ocd_colour_numbers[std::size_t(i)] = uses_registration_color ? i + 1 : i;
+	ocd_registration_number = 0;
+	ocd_registration_place = 0;
+	ocd_registration_name.clear();
+	// The table of version 8 is counted. So is that of a map none of whose colours came from a file.
+	auto from_file = false;
+	for (int i = 0; i < num_colors; ++i)
+		from_file = from_file || map->getColor(i)->getNumber() >= 0;
+	if (ocd_version < 9 || !from_file)
+		return;
+	
+	// A colour keeps the number it came with, unless a colour before it has that number.
+	constexpr auto highest_number = 32767;
+	std::set<int> taken;
+	std::vector<int> waiting;
+	for (int i = 0; i < num_colors; ++i)
+	{
+		auto const number = map->getColor(i)->getNumber();
+		if (number >= 0 && number <= highest_number && taken.insert(number).second)
+			ocd_colour_numbers[std::size_t(i)] = number;
+		else
+			waiting.push_back(i);
+	}
+	if (uses_registration_color)
+	{
+		// The colour of all printing colours as the file had it: its string was kept by the import.
+		auto kept_number = -1;
+		if (foreignDataApplies())
+		{
+			for (auto const& string : map->foreignData().strings)
+			{
+				if (string.type != 9)
+					continue;
+				auto const fields = QString::fromUtf8(string.data.constData()).split(QLatin1Char('\t'));
+				ocd_registration_name = fields.front();
+				ocd_registration_place = int(std::min(string.object_index, quint32(num_colors)));
+				for (int f = 1; f < fields.size(); ++f)
+				{
+					auto ok = false;
+					auto const number = fields[f].startsWith(QLatin1Char('n')) ? fields[f].mid(1).toInt(&ok) : -1;
+					if (ok && number >= 0 && number <= highest_number)
+						kept_number = number;
+				}
+				break;
+			}
+		}
+		if (kept_number < 0 || taken.count(kept_number))
+		{
+			kept_number = 0;
+			while (taken.count(kept_number))
+				++kept_number;
+		}
+		ocd_registration_number = kept_number;
+		taken.insert(kept_number);
+	}
+	// The other colours get the numbers behind the highest.
+	auto next = taken.empty() ? 0 : *taken.rbegin() + 1;
+	for (auto i : waiting)
+		ocd_colour_numbers[std::size_t(i)] = next++;
 }
 
 
@@ -1277,7 +1361,7 @@ void OcdFileExport::setupSymbolColors(const Symbol* symbol, Counter& num_colors,
 		if (symbol->containsColor(map->getRegistrationColor()))
 		{
 			++num_colors;
-			*it = IndexType(0);
+			*it = IndexType(ocd_registration_number);  // foom: was 0
 			++it;
 		}
 	}
@@ -1288,7 +1372,7 @@ void OcdFileExport::setupSymbolColors(const Symbol* symbol, Counter& num_colors,
 			continue;
 		
 		++num_colors;
-		*it = IndexType(c + registration_offset);
+		*it = IndexType(ocd_colour_numbers[std::size_t(c)]);  // foom: was c + registration_offset
 		
 		if (++it == last)
 		{
@@ -3932,8 +4016,11 @@ quint16 OcdFileExport::convertColor(const MapColor* color) const
 	auto index = map->findColorIndex(color);
 	if (index >= 0)
 	{
-		return quint16(uses_registration_color ? (index + 1) : index);
+		// foom: the numbers of prepareColourNumbers(); was index, or index + 1 with the registration color
+		return quint16(ocd_colour_numbers[std::size_t(index)]);
 	}
+	if (index == MapColor::Registration)
+		return quint16(ocd_registration_number);  // foom
 	return 0;
 }
 

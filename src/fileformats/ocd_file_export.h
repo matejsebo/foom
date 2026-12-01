@@ -422,6 +422,17 @@ private:
 	quint16 ocd_version;
 	
 	bool uses_registration_color = false;
+	
+	/// foom: the number under which every colour of the map is written, by its place in the map's table
+	std::vector<int> ocd_colour_numbers;
+	
+	/// foom: the number, the place among the colours and the name of the colour of all printing colours
+	int ocd_registration_number = 0;
+	int ocd_registration_place = 0;
+	QString ocd_registration_name;
+	
+	/// foom: sets the numbers of the colours, see the design notes, "The colour table written to OCD files"
+	void prepareColourNumbers();
 };
 
 

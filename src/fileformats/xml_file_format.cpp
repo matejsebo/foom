@@ -206,6 +206,7 @@ namespace literal
 	static const QLatin1String color_group("group");  // foom
 	static const QLatin1String blend("blend");  // foom
 	static const QLatin1String color_number("number");  // foom
+	static const QLatin1String color_overprint("overprint");  // foom
 	static const QLatin1String bookmarks("bookmarks");  // foom
 	static const QLatin1String bookmark("bookmark");  // foom
 	static const QLatin1String bookmark_x("x");  // foom
@@ -460,6 +461,8 @@ void XMLFileExporter::exportColors()
 			color_element.writeAttribute(literal::blend, QLatin1String(color->getBlendMode() == MapColor::BlendMultiply ? "multiply" : "darken"));
 		if (XMLFileFormat::foom_revision > 0 && color->getNumber() >= 0)  // foom
 			color_element.writeAttribute(literal::color_number, color->getNumber());
+		if (XMLFileFormat::foom_revision > 0 && color->getPlainOverprint())  // foom
+			color_element.writeAttribute(literal::color_overprint, true);
 		
 		if (color->getSpotColorMethod() != MapColor::UndefinedMethod)
 		{
@@ -1115,6 +1118,8 @@ void XMLFileImporter::importColors()
 			}
 			if (color_element.hasAttribute(literal::color_number))  // foom
 				color->setNumber(color_element.attribute<int>(literal::color_number));
+			if (color_element.hasAttribute(literal::color_overprint))  // foom
+				color->setPlainOverprint(color_element.attribute<bool>(literal::color_overprint));
 			
 			MapColorCmyk cmyk;
 			cmyk.c = color_element.attribute<float>(literal::c);

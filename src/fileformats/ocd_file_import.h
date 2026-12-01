@@ -387,6 +387,12 @@ protected:
 	/// foom: the identifiers of the file's base colours by their numbers
 	QHash<int, QString> ocd_base_colours;
 	
+	/// foom: the string of the colour of all printing colours, which is no colour of the map's table
+	QString ocd_registration_string;
+	
+	/// foom: the number of colours which stand before it in the file's table
+	int ocd_registration_place = 0;
+	
 	/// foom: the groups of the symbol tree in the order of the file
 	std::vector<OcdSymbolGroup> ocd_symbol_groups;
 	

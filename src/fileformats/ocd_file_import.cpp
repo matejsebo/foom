@@ -571,6 +571,7 @@ void OcdFileImport::importColors(const OcdFile< F >& file)
 	// foom: the base colours, by which a colour says its group. The string is not
 	// taken from the file's other data: it is written back as it came.
 	ocd_base_colours.clear();
+	ocd_registration_string.clear();
 	for (const auto ocd_string : file.strings())
 	{
 		if (ocd_string.entry->type == ocd_base_colour_string_type)
@@ -758,6 +759,9 @@ void OcdFileImport::importColor(const QString& param_string)
 	                       [](const auto& c) { return qFuzzyCompare(c.factor, 1); }) ) )
 	{
 		color_index[number] = Map::getRegistrationColor();
+		// foom: its place in the table, its name and its number are kept for the export.
+		ocd_registration_string = param_string;
+		ocd_registration_place = map->getNumColors();
 		return;
 	}
 	
@@ -785,6 +789,10 @@ void OcdFileImport::importColor(const QString& param_string)
 			// The color's CMYK was customized.
 			color->setCmyk(cmyk);
 		color->setKnockout(!overprinting);
+	}
+	else
+	{
+		color->setPlainOverprint(overprinting);  // foom: such a colour has no knockout to keep it
 	}
 }
 
@@ -2981,6 +2989,17 @@ void OcdFileImport::importForeignData(const OcdFile<F>& file)
 				string.data = dem.rest + '\0';
 			}
 		}
+		foreign.strings.push_back(std::move(string));
+	}
+	if (!ocd_registration_string.isEmpty())
+	{
+		// The colour of all printing colours is no colour of the map's table. Its string is kept, as
+		// UTF-8 and with its place among the colours where a string has the index of an object, so
+		// that the export can put it back (the design notes, "The colour table written to OCD files").
+		ForeignString string;
+		string.type = 9;
+		string.object_index = quint32(ocd_registration_place);
+		string.data = ocd_registration_string.toUtf8() + '\0';
 		foreign.strings.push_back(std::move(string));
 	}
 	foreign.objects = std::move(foreign_objects);

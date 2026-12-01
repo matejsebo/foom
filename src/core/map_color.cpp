@@ -121,6 +121,7 @@ MapColor* MapColor::duplicate() const
 	copy->colour_group = colour_group;  // foom
 	copy->blend_mode = blend_mode;  // foom
 	copy->number = number;  // foom
+	copy->plain_overprint = plain_overprint;  // foom
 	return copy;
 }
 
