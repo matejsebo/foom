@@ -441,7 +441,12 @@ void GnssExtrasTest::displayTest()
 	auto const strong = colorAt(image, behind_5m);
 	auto const pale = colorAt(image, behind_17m);
 	auto const describe = [](const QColor& c) { return QStringLiteral("(%1, %2, %3)").arg(c.red()).arg(c.green()).arg(c.blue()); };
-	QVERIFY2(strong.red() > 245 && strong.green() < 90, qPrintable(describe(strong)));
+	// The tail is half a millimetre wide. Where that is less than two pixels (on a
+	// screen of 72 dpi), a tail between two columns of pixels covers each of them
+	// in part only, and the strongest pixel has that share of the tail's colour.
+	auto const covered = qMin(1.0, Util::mmToPixelLogical(0.5) / 2);
+	auto const strong_limit = 255 - 165 * covered;  // 90 where a pixel is covered in full
+	QVERIFY2(strong.red() > 245 && strong.green() < strong_limit, qPrintable(describe(strong)));
 	QVERIFY2(pale.red() > 245 && pale.green() > strong.green() + 50 && pale.green() < 200, qPrintable(describe(pale) + describe(strong)));
 	QCOMPARE(colorAt(image, beyond), QColor(Qt::white));
 	QVERIFY(colorAt(image, on_marker).green() < 200);
@@ -455,7 +460,7 @@ void GnssExtrasTest::displayTest()
 	QCOMPARE(passed, 4);
 	QCOMPARE(int(display.tail().points().size()), 3);
 	image = paint();
-	QVERIFY(colorAt(image, behind_5m).green() < 90);
+	QVERIFY2(colorAt(image, behind_5m).green() < strong_limit, qPrintable(describe(colorAt(image, behind_5m))));
 	QCOMPARE(colorAt(image, on_marker), QColor(Qt::white));
 	
 	// The next good fix starts the tail anew: it does not bridge the gap.
