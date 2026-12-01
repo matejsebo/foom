@@ -868,9 +868,15 @@ private slots:
 		auto const executable = QString::fromUtf8(FOOM_CLI_EXECUTABLE);
 		QVERIFY2(QFileInfo::exists(executable), qPrintable(executable));
 
-		// foom-cli finds the tables in data:/symbol sets, beside itself in a build tree.
+		// foom-cli finds the tables in data:/symbol sets, beside itself in a build tree;
+		// on macOS the data is in the folder Resources beside the program's folder,
+		// as in an application bundle.
 		auto const table = QStringLiteral("TNM-ISOM 2017-2.crt");
+#ifdef Q_OS_MACOS
+		QDir const cli_dir = QFileInfo(executable).dir().absoluteFilePath(QStringLiteral("../Resources"));
+#else
 		QDir const cli_dir = QFileInfo(executable).dir();
+#endif
 		auto const installed = cli_dir.filePath(QStringLiteral("symbol sets/") + table);
 		auto const copied = !QFileInfo::exists(installed);
 		if (copied)
