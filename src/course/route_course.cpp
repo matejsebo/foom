@@ -643,9 +643,19 @@ QString courseRoutesText(const CourseRoutes& routes)
 	                ? QStringLiteral("Course %1\tFastest route (leg)\tFastest route (total)\tClimb along route\tTime along route").arg(name)
 	                : QStringLiteral("Course %1\tFastest route (leg)\tFastest route (total)\tTime along route").arg(name));
 	auto total = 0.0;
+	auto out_of_perimeter_m = 0.0;
 	for (auto const& leg : routes.legs)
 	{
 		auto const leg_name = leg.marked ? QString(leg.from + QLatin1String(": ")) : QString(QLatin1String("Leg ") + leg.from + QLatin1Char('-') + leg.to);
+		if (leg.outside && !leg.route.found)
+		{
+			// A leg out of the perimeter was not analysed: it has a line of nothing and adds nothing.
+			out_of_perimeter_m += leg.straight_m;
+			lines.push_back(leg_name + QLatin1Char('\t') + metres(0.0) + QLatin1Char('\t') + metres(total) + QLatin1Char('\t')
+			                + (routes.with_heights ? QString(metres(0.0) + QLatin1Char('\t')) : QString{})
+			                + formatRouteTime(0.0));
+			continue;
+		}
 		if (!leg.known || !leg.route.found)
 		{
 			total += leg.straight_m;
@@ -661,7 +671,7 @@ QString courseRoutesText(const CourseRoutes& routes)
 	auto const course_length = std::floor(routes.course_length_m / 10.0 + 0.5) * 10.0;
 	lines.push_back(QString{});
 	lines.push_back(QStringLiteral("Length = %1 m").arg(qRound64(course_length)));
-	lines.push_back(QStringLiteral("Extra length = %1 m").arg(qRound64(routes.length_m) - qRound64(course_length)));
+	lines.push_back(QStringLiteral("Extra length = %1 m").arg(qRound64(routes.length_m - out_of_perimeter_m) - qRound64(course_length)));
 	if (routes.with_heights)
 		lines.push_back(QStringLiteral("Climb along course = %1 m").arg(qRound64(routes.climb_m)));
 	lines.push_back(QStringLiteral("Time along course = %1").arg(formatRouteTime(routes.time_s)));
@@ -679,12 +689,25 @@ QString allRoutesText(const CourseData& data, const StoredRoutes& store, const A
 		CodeRank to;
 		const StoredRoute* route;
 	};
+	// A leg out of the perimeter was not analysed and is in no list.
+	std::vector<std::pair<QString, QString>> out_of_perimeter;
+	for (auto const& table : all.tables)
+	{
+		for (auto const& leg : table.legs)
+		{
+			if (leg.outside && !leg.route.found && !leg.marked)
+				out_of_perimeter.emplace_back(leg.from, leg.to);
+		}
+	}
 	std::vector<Entry> entries;
 	entries.reserve(store.routes.size());
 	for (auto const& route : store.routes)
 	{
 		// The fastest routes; those over via points are in no list.
 		if (route.index > 0)
+			continue;
+		if (!route.found && !route.isMarkedRoute()
+		    && std::find(out_of_perimeter.begin(), out_of_perimeter.end(), std::make_pair(route.from, route.to)) != out_of_perimeter.end())
 			continue;
 		entries.push_back({ rankOf(data, route.from), !route.isMarkedRoute(), rankOf(data, route.to), &route });
 	}

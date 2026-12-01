@@ -275,6 +275,18 @@ void RoutePerimeterTest::courseTest()
 	QVERIFY(message.startsWith(QLatin1String("The fastest routes of the course A take ")));
 	QVERIFY2(message.contains(QLatin1String("\n1 leg(s) lie out of the perimeter.")), qPrintable(message));
 	QVERIFY(!message.contains(QLatin1String("have no route")));
+	// In the text of the routes such a leg has a line of nothing and adds nothing to the sums.
+	auto const first_m = qRound64(routes.legs[0].route.length_m);
+	auto const text = courseRoutesText(routes);
+	QVERIFY2(text.contains(QStringLiteral("\nLeg S1-31\t%1 m \t%1 m \t").arg(first_m)), qPrintable(text));
+	QVERIFY2(text.contains(QStringLiteral("\nLeg 31-F1\t0 m \t%1 m \t00:00\n").arg(first_m)), qPrintable(text));
+	QVERIFY2(text.contains(QLatin1String("\nLength = 160 m\n")), qPrintable(text));
+	QVERIFY2(text.contains(QStringLiteral("\nExtra length = %1 m\n").arg(first_m - 160)), qPrintable(text));
+	// And it is not in the list of all legs.
+	AllCourseRoutes all_routes;
+	all_routes.tables.push_back(routes);
+	auto const list = allRoutesText(map.courseData(), store, all_routes);
+	QVERIFY2(list.startsWith(QStringLiteral("Leg S1-31: \t%1m\n\n").arg(first_m)), qPrintable(list));
 
 	// The whole map: no leg is out.
 	auto plain = map.courseData();
