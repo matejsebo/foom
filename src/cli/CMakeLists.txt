@@ -41,6 +41,14 @@ target_compile_definitions(foom-cli PRIVATE
   QT_USE_QSTRINGBUILDER
 )
 
-install(TARGETS foom-cli
-  RUNTIME DESTINATION "${MAPPER_RUNTIME_DESTINATION}"
-)
+if(APPLE)
+	# In the bundle, beside the program: the runner looks for its data in
+	# ../Resources, as the program does.
+	install(TARGETS foom-cli
+	  RUNTIME DESTINATION "${MAPPER_RUNTIME_DESTINATION}/FOOM.app/Contents/MacOS"
+	)
+else()
+	install(TARGETS foom-cli
+	  RUNTIME DESTINATION "${MAPPER_RUNTIME_DESTINATION}"
+	)
+endif()
