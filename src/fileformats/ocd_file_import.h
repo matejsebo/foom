@@ -376,6 +376,9 @@ protected:
 	/// maps OCD color number to oo-mapper color object
 	QHash<int, const MapColor *> color_index;
 	
+	/// foom: the identifiers of the file's base colours by their numbers
+	QHash<int, QString> ocd_base_colours;
+	
 	/// maps OCD symbol number to oo-mapper symbol object
 	QHash<unsigned int, Symbol *> symbol_index;
 

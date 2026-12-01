@@ -51,6 +51,7 @@
 #include "check/map_check.h"
 #include "check/standard_minimums.h"
 #include "core/color_group.h"
+#include "core/foreign_data.h"
 #include "core/map.h"
 #include "core/map_color.h"
 #include "core/map_coord.h"
@@ -63,7 +64,10 @@
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/text_symbol.h"
+#include "fileformats/file_format.h"
+#include "fileformats/file_format_registry.h"
 #include "fileformats/file_import_export.h"
+#include "fileformats/ocd_base_colour.h"
 #include "fileformats/xml_file_format.h"
 #include "templates/template.h"
 #include "templates/template_image.h"
@@ -91,6 +95,7 @@ private slots:
 	void legibilityTest();
 	void legibilitySymbolGapTest();
 	void colourGroupTest();
+	void ocdBaseColourTest();
 	void legibilityStandardTest();  // foom
 	void legibilityDrawnTest();  // foom
 	void legibilityResultsTest();  // foom
@@ -676,6 +681,128 @@ void CheckTest::colourGroupTest()
 
 
 /// the design notes, "The standard's minimum sizes", Accept.
+void CheckTest::ocdBaseColourTest()
+{
+	// the design notes, "The symbol tree and the base colours in OCD files":
+	// a colour of an OCD file has the group of its base colour.
+	auto const base_colour = [](int number, const char* identifier) {
+		return QStringLiteral("<BaseColor number=\"%1\" identifier=\"%2\"><Name>%2</Name><Cyan>0</Cyan><Magenta>0</Magenta><Yellow>0</Yellow><Black>0</Black></BaseColor>")
+		       .arg(number).arg(QLatin1String(identifier));
+	};
+	auto const set = QString(QStringLiteral("Trial set\tx<OcadScript><BaseColorSet name=\"Trial set\">")
+	                         + base_colour(1, "BLACK") + base_colour(3, "BROWN") + base_colour(7, "DARK GREEN")
+	                         + base_colour(12, "WHITE") + base_colour(13, "MAUVE")
+	                         + QStringLiteral("</BaseColorSet></OcadScript>"));
+	auto const identifiers = parseOcdBaseColours(set);
+	QCOMPARE(identifiers.size(), 5);
+	QCOMPARE(identifiers.value(3), QStringLiteral("BROWN"));
+	QCOMPARE(identifiers.value(7), QStringLiteral("DARK GREEN"));
+	QCOMPARE(identifiers.value(13), QStringLiteral("MAUVE"));
+	QVERIFY(!identifiers.contains(2));
+	QVERIFY(parseOcdBaseColours(QStringLiteral("Trial set")).isEmpty());
+
+	auto const group = [](const char* identifier) { return colourGroupOfOcdBaseColour(QLatin1String(identifier)); };
+	QVERIFY(group("BLACK") == ColourGroup::Black);
+	QVERIFY(group("BLUE") == ColourGroup::Blue);
+	QVERIFY(group("BROWN") == ColourGroup::Brown);
+	QVERIFY(group("GREEN") == ColourGroup::Green);
+	QVERIFY(group("YELLOW") == ColourGroup::Yellow);
+	QVERIFY(group("PURPLE") == ColourGroup::Purple);
+	QVERIFY(group("DARK GREEN") == ColourGroup::Green);
+	QVERIFY(group("OLIVE GREEN") == ColourGroup::Green);
+	QVERIFY(group("LIGHT BROWN") == ColourGroup::Brown);
+	QVERIFY(group("WHITE") == ColourGroup::Other);
+	QVERIFY(group("GREEN FOR SKI-O") == ColourGroup::Other);
+	QVERIFY(group("ORANGE FOR SKI-O AND BIKE-O") == ColourGroup::Other);
+	QVERIFY(group("Purple") == ColourGroup::Purple);
+	QVERIFY(group("MAUVE") == ColourGroup::Undefined);
+	QVERIFY(group("") == ColourGroup::Undefined);
+
+	// A file: the names end with places for the field, which the export does not write.
+	auto const* format = FileFormats.findFormat("OCD2018");
+	QVERIFY(format);
+	Map map;
+	auto const add_color = [&map](const char* name, const MapColorCmyk& cmyk) {
+		auto* color = new MapColor(QString::fromLatin1(name), map.getNumColors());
+		color->setCmyk(cmyk);
+		map.addColor(color, map.getNumColors());
+	};
+	add_color("Blue water___", { 1.0f, 0.0f, 0.0f, 0.0f });
+	add_color("Meadow___", { 0.0f, 0.27f, 0.79f, 0.0f });
+	add_color("Snow____", { 0.0f, 0.0f, 0.0f, 1.0f });
+	add_color("Purple line", { 0.0f, 1.0f, 0.0f, 0.0f });
+	add_color("Brown thing___", { 0.0f, 0.56f, 1.0f, 0.18f });
+	add_color("Dusk____", { 1.0f, 0.0f, 0.0f, 0.0f });
+	ForeignData foreign;
+	foreign.format = QStringLiteral("OCD");
+	foreign.version = 2018;
+	ForeignString base_colours;
+	base_colours.type = ocd_base_colour_string_type;
+	base_colours.data = set.toUtf8() + '\0';
+	foreign.strings.push_back(base_colours);
+	map.setForeignData(std::move(foreign));
+	QBuffer buffer;
+	QVERIFY(buffer.open(QIODevice::ReadWrite));
+	{
+		auto exporter = format->makeExporter({}, &map, nullptr);
+		exporter->setDevice(&buffer);
+		QVERIFY(exporter->doExport());
+	}
+	auto bytes = buffer.data();
+	QVERIFY(bytes.contains("<BaseColor number=\"3\" identifier=\"BROWN\">"));
+	auto const patch = [&bytes](const char* written, const char* field) {
+		auto const place = bytes.indexOf(written);
+		if (place < 0 || bytes.indexOf(written, place + 1) >= 0)
+			return false;
+		auto const length = int(qstrlen(written));
+		auto const field_length = int(qstrlen(field));
+		bytes.replace(place + length - field_length, field_length, field);
+		return true;
+	};
+	QVERIFY(patch("Blue water___", "\tB3"));
+	QVERIFY(patch("Meadow___", "\tB7"));
+	QVERIFY(patch("Snow____", "\tB12"));
+	QVERIFY(patch("Brown thing___", "\tB9"));
+	QVERIFY(patch("Dusk____", "\tB13"));
+
+	Map loaded;
+	QBuffer written;
+	written.setData(bytes);
+	QVERIFY(written.open(QIODevice::ReadOnly));
+	auto importer = format->makeImporter({}, &loaded, nullptr);
+	importer->setDevice(&written);
+	QVERIFY(importer->doImport());
+	auto const color = [&loaded](const char* name) -> const MapColor* {
+		for (int i = 0; i < loaded.getNumColors(); ++i)
+		{
+			if (loaded.getColor(i)->getName() == QLatin1String(name))
+				return loaded.getColor(i);
+		}
+		return nullptr;
+	};
+	// The base colour says the group, whatever the name and the colour are.
+	QVERIFY(color("Blue water"));
+	QVERIFY(color("Blue water")->getColourGroup() == ColourGroup::Brown);
+	QVERIFY(color("Meadow"));
+	QVERIFY(color("Meadow")->getColourGroup() == ColourGroup::Green);
+	QVERIFY(color("Snow"));
+	QVERIFY(color("Snow")->getColourGroup() == ColourGroup::Other);
+	// A colour without a base colour, with a base colour the file does not have, or with
+	// one whose identifier is not known, is left to the guess.
+	QVERIFY(color("Purple line"));
+	QVERIFY(color("Purple line")->getColourGroup() == ColourGroup::Undefined);
+	QVERIFY(colourGroupOf(color("Purple line")) == ColourGroup::Purple);
+	QVERIFY(color("Brown thing"));
+	QVERIFY(color("Brown thing")->getColourGroup() == ColourGroup::Undefined);
+	QVERIFY(color("Dusk"));
+	QVERIFY(color("Dusk")->getColourGroup() == ColourGroup::Undefined);
+	// The set of base colours is kept with the map and written again.
+	auto found = false;
+	for (auto const& string : loaded.foreignData().strings)
+		found = found || (string.type == ocd_base_colour_string_type && string.data.contains("identifier=\"MAUVE\""));
+	QVERIFY(found);
+}
+
 void CheckTest::legibilityStandardTest()
 {
 	Map map;

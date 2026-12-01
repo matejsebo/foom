@@ -74,6 +74,7 @@
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
+#include "fileformats/ocd_base_colour.h"  // foom
 #include "fileformats/ocd_bookmark.h"
 #include "fileformats/ocd_guide.h"  // foom
 #include "core/symbols/text_symbol.h"
@@ -563,6 +564,14 @@ void OcdFileImport::importColors(const OcdFile< F >& file)
 {
 	spot_colors.clear();
 	spot_colors.reserve(10);
+	// foom: the base colours, by which a colour says its group. The string is not
+	// taken from the file's other data: it is written back as it came.
+	ocd_base_colours.clear();
+	for (const auto ocd_string : file.strings())
+	{
+		if (ocd_string.entry->type == ocd_base_colour_string_type)
+			ocd_base_colours = parseOcdBaseColours(convertOcdString<typename F::Encoding>(ocd_string));
+	}
 	handleStrings(file, { { 10, &OcdFileImport::importSpotColor } });
 	handleStrings(file, { { 9, &OcdFileImport::importColor } });
 	std::sort(begin(spot_colors), end(spot_colors), [](const auto a, const auto b) {
@@ -659,6 +668,7 @@ void OcdFileImport::importColor(const QString& param_string)
 	MapColorCmyk cmyk { 0.0, 0.0, 0.0, 0.0 };
 	bool overprinting = false;
 	float opacity = 1.0f;
+	int base_colour = 0;  // foom
 	
 	SpotColorComponents components;
 	QString spot_color_name;
@@ -721,6 +731,11 @@ void OcdFileImport::importColor(const QString& param_string)
 			}
 			spot_color_name.clear();
 			break;
+		case 'B':  // foom: the number of the colour's base colour
+			i_value = param_value.toInt(&ok);
+			if (ok)
+				base_colour = i_value;
+			break;
 		default:
 			; // nothing
 		}
@@ -747,6 +762,13 @@ void OcdFileImport::importColor(const QString& param_string)
 	color->setCmyk(cmyk);
 	color->setOpacity(opacity);
 	color->setNumber(number);  // foom: the design notes, "Loading through a cross-reference table"
+	if (base_colour > 0)
+	{
+		// foom: the design notes, "The symbol tree and the base colours in OCD files".
+		auto const group = colourGroupOfOcdBaseColour(ocd_base_colours.value(base_colour));
+		if (group != ColourGroup::Undefined)
+			color->setColourGroup(group);
+	}
 	map->addColor(color, color_pos);
 	color_index[number] = color;
 
