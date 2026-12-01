@@ -31,6 +31,8 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QChar>
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QImageWriter>
 #include <QLatin1Char>
@@ -543,12 +545,17 @@ QImage Symbol::getIcon(const Map* map) const
 {
 	if (icon.isNull())
 	{
-		auto size = Settings::getInstance().getSymbolWidgetIconSizePx();
+		// foom: the icon has the pixels of the screen, which may be several for a unit, and says so itself
+		auto const* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+		auto const ratio = gui ? gui->devicePixelRatio() : 1.0;
+		auto size = qRound(Settings::getInstance().getSymbolWidgetIconSizePx() * ratio);
 		if (Settings::getInstance().getSetting(Settings::SymbolWidget_ShowCustomIcons).toBool()
 		    && !custom_icon.isNull())
 			icon = custom_icon.scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 		else if (map)
 			icon = createIcon(*map, size);
+		if (!icon.isNull())
+			icon.setDevicePixelRatio(ratio);
 	}
 	return icon;
 }

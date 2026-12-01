@@ -422,6 +422,10 @@ private:
 	void updateAllDirtyCaches();
 	/** Shifts the content in the cache by the given amount of pixels. */
 	void shiftCache(int sx, int sy, QImage& cache);
+	/// foom: a picture for a cache, with the pixels of the screen and as large as the widget
+	QImage newCache() const;
+	/// foom: a rectangle of the widget in the pixels of a cache
+	static QRectF cachePixels(const QRect& rect, const QImage& cache);
 	void shiftCache(int sx, int sy, QPixmap& cache);
 	
 	/**

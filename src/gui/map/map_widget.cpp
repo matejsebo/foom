@@ -24,6 +24,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <QtMath>
 #include <QApplication>
 #include <QColor>
 #include <QContextMenuEvent>
@@ -908,7 +909,7 @@ void MapWidget::paintEvent(QPaintEvent* event)
 	
 	if (!view->areAllTemplatesHidden() && isBelowTemplateVisible() && !below_template_cache.isNull() && view->getMap()->getFirstFrontTemplate() > 0)
 	{
-		painter.drawImage(target, below_template_cache, exposed);
+		painter.drawImage(target, below_template_cache, cachePixels(exposed, below_template_cache));  // foom: the pixels of the screen
 	}
 	else if (show_help && no_contents)
 	{
@@ -932,12 +933,12 @@ void MapWidget::paintEvent(QPaintEvent* event)
 	{
 		qreal saved_opacity = painter.opacity();
 		painter.setOpacity(map_visibility.opacity);
-		painter.drawImage(target, map_cache, exposed);
+		painter.drawImage(target, map_cache, cachePixels(exposed, map_cache));  // foom: the pixels of the screen
 		painter.setOpacity(saved_opacity);
 	}
 	
 	if (!view->areAllTemplatesHidden() && isAboveTemplateVisible() && !above_template_cache.isNull())  // foom: block out, without front templates too
-		painter.drawImage(target, above_template_cache, exposed);
+		painter.drawImage(target, above_template_cache, cachePixels(exposed, above_template_cache));  // foom: the pixels of the screen
 	
 	//painter.setClipRect(exposed);
 	
@@ -974,8 +975,9 @@ void MapWidget::resizeEvent(QResizeEvent* event)
 	below_template_cache_dirty_rect = map_cache_dirty_rect;
 	above_template_cache_dirty_rect = map_cache_dirty_rect;
 	
-	if (map_cache.width() < map_cache_dirty_rect.width() ||
-	    map_cache.height() < map_cache_dirty_rect.height())
+	// foom: the caches have the pixels of the screen, which may be several for a unit of the widget
+	if (map_cache.width() < qCeil(map_cache_dirty_rect.width() * map_cache.devicePixelRatio()) ||
+	    map_cache.height() < qCeil(map_cache_dirty_rect.height() * map_cache.devicePixelRatio()))
 	{
 		map_cache = QImage();
 		below_template_cache = QImage();
@@ -1333,7 +1335,7 @@ void MapWidget::updateTemplateCache(QImage& cache, QRect& dirty_rect, int first_
 	if (cache.isNull())
 	{
 		// Lazy allocation of cache image
-		cache = QImage(size(), QImage::Format_ARGB32_Premultiplied);
+		cache = newCache();  // foom: was QImage(size(), QImage::Format_ARGB32_Premultiplied)
 		dirty_rect = rect();
 	}
 	else
@@ -1374,7 +1376,7 @@ void MapWidget::updateMapCache(bool use_background)
 	if (map_cache.isNull())
 	{
 		// Lazy allocation of cache image
-		map_cache = QImage(size(), QImage::Format_ARGB32_Premultiplied);
+		map_cache = newCache();  // foom: was QImage(size(), QImage::Format_ARGB32_Premultiplied)
 		map_cache_dirty_rect = rect();
 	}
 	else
@@ -1435,6 +1437,21 @@ void MapWidget::updateMapCache(bool use_background)
 
 void MapWidget::updateAllDirtyCaches()
 {
+	// foom: on a screen with another number of pixels for a unit the caches are made anew
+	for (auto* cache : { &map_cache, &below_template_cache, &above_template_cache })
+	{
+		if (!cache->isNull() && !qFuzzyCompare(cache->devicePixelRatio(), devicePixelRatioF()))
+		{
+			map_cache = QImage();
+			below_template_cache = QImage();
+			above_template_cache = QImage();
+			map_cache_dirty_rect = rect();
+			below_template_cache_dirty_rect = rect();
+			above_template_cache_dirty_rect = rect();
+			break;
+		}
+	}
+	
 	if (map_cache_dirty_rect.isValid())
 		updateMapCache(false);
 	
@@ -1453,12 +1470,29 @@ void MapWidget::shiftCache(int sx, int sy, QImage& cache)
 	if (!cache.isNull())
 	{
 		QImage new_cache(cache.size(), cache.format());
+		new_cache.setDevicePixelRatio(cache.devicePixelRatio());  // foom
 		QPainter painter(&new_cache);
 		painter.setCompositionMode(QPainter::CompositionMode_Source);
 		painter.drawImage(sx, sy, cache);
 		painter.end();
 		cache = new_cache;
 	}
+}
+
+// foom
+QImage MapWidget::newCache() const
+{
+	auto const ratio = devicePixelRatioF();
+	QImage cache(qCeil(width() * ratio), qCeil(height() * ratio), QImage::Format_ARGB32_Premultiplied);
+	cache.setDevicePixelRatio(ratio);
+	return cache;
+}
+
+// foom
+QRectF MapWidget::cachePixels(const QRect& rect, const QImage& cache)
+{
+	auto const ratio = cache.devicePixelRatio();
+	return { rect.x() * ratio, rect.y() * ratio, rect.width() * ratio, rect.height() * ratio };
 }
 
 void MapWidget::shiftCache(int sx, int sy, QPixmap& cache)

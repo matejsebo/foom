@@ -403,6 +403,7 @@ add_system_test(ocd_layout_image_t)  # foom: the design notes, OCD embedded imag
 add_system_test(ocd_graphic_object_t)  # foom: the design notes, Graphic and layout objects in OCD files
 add_system_test(ocd_symbol_tree_t)  # foom: the design notes, The symbol tree and the base colours in OCD files
 add_system_test(ocd_colour_table_t)  # foom: the design notes, The colour table written to OCD files
+add_system_test(screen_pixels_t)  # foom: the design notes, Screens with several pixels for a unit
 add_system_test(english_plurals_t)  # foom: the design notes, English singular and plural
 target_compile_definitions(english_plurals_t PRIVATE
   "FOOM_ENGLISH_TS=\"${PROJECT_SOURCE_DIR}/translations/OpenOrienteering_en.ts\""

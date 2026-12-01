@@ -241,7 +241,8 @@ void SymbolRenderWidget::settingsChanged()
 		for (int i = 0; i < map->getNumSymbols(); ++i)
 		{
 			auto symbol = map->getSymbol(i);
-			if (symbol->getIcon(map).width() != new_size)
+			auto const icon = symbol->getIcon(map);
+			if (qRound(icon.width() / icon.devicePixelRatio()) != new_size)  // foom: the icon's size in units
 				symbol->resetIcon();
 		}
 		updateAll();
