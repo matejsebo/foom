@@ -26,6 +26,7 @@
 #include <QtTest>
 #include <QBuffer>
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
@@ -95,6 +96,12 @@ private:
 
 void TextSymbolTest::initTestCase()
 {
+	// Qt's main function of a test sets AA_Use96Dpi when the application's font is
+	// made already. With it, a font has no character spacing at all where the
+	// screen has 72 dpi (macOS, Qt 5.15): Qt scales the spacing by the font's
+	// resolution over the application's, in whole numbers. The program does not
+	// set the attribute.
+	QCoreApplication::setAttribute(Qt::AA_Use96Dpi, false);
 	doStaticInitializations();
 }
 
