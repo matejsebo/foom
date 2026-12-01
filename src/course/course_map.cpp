@@ -21,6 +21,7 @@
 #include "course_map.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
 #include <iterator>
@@ -512,7 +513,20 @@ QString courseMapFileName(const QString& base_name, const QString& sheet, const 
 }
 
 
-void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes)
+namespace {
+
+/** A width in mm of the map which is at least so many pixels of the painter's device. */
+double visibleWidth(const QPainter* painter, double width_mm, double min_pixels)
+{
+	auto const transform = painter->combinedTransform();
+	auto const pixels_per_mm = std::hypot(transform.m11(), transform.m21());
+	return min_pixels > 0.0 && pixels_per_mm > 0.0 ? std::max(width_mm, min_pixels / pixels_per_mm) : width_mm;
+}
+
+}  // namespace
+
+
+void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes, double min_pixels)
 {
 	auto const paint = [painter](const std::vector<MapCoordF>& points) {
 		if (points.size() < 2)
@@ -526,13 +540,14 @@ void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes)
 	painter->save();
 	painter->setRenderHint(QPainter::Antialiasing, true);
 	painter->setBrush(Qt::NoBrush);
-	QPen pen(QColor(225, 0, 50), 0.3);
+	auto const width = visibleWidth(painter, 0.3, min_pixels);
+	QPen pen(QColor(225, 0, 50), width);
 	pen.setCapStyle(Qt::RoundCap);
 	pen.setJoinStyle(Qt::RoundJoin);
 	painter->setPen(pen);
 	for (auto const& leg : routes.legs)
 		paint(leg.route.points);
-	QPen via_pen(QColor(0, 90, 225), 0.3, Qt::DashLine);
+	QPen via_pen(QColor(0, 90, 225), width, Qt::DashLine);
 	via_pen.setJoinStyle(Qt::RoundJoin);
 	painter->setPen(via_pen);
 	for (auto const& leg : routes.legs)
@@ -545,7 +560,7 @@ void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes)
 
 
 
-void paintRoutePerimeter(QPainter* painter, const std::vector<MapCoordF>& perimeter)
+void paintRoutePerimeter(QPainter* painter, const std::vector<MapCoordF>& perimeter, double min_pixels)
 {
 	if (perimeter.size() < 3)
 		return;
@@ -555,7 +570,7 @@ void paintRoutePerimeter(QPainter* painter, const std::vector<MapCoordF>& perime
 	painter->save();
 	painter->setRenderHint(QPainter::Antialiasing, true);
 	painter->setBrush(Qt::NoBrush);
-	QPen pen(QColor(110, 110, 110), 0.25, Qt::DashLine);
+	QPen pen(QColor(110, 110, 110), visibleWidth(painter, 0.25, min_pixels), Qt::DashLine);
 	pen.setJoinStyle(Qt::MiterJoin);
 	painter->setPen(pen);
 	painter->drawPolygon(polygon);

@@ -147,10 +147,16 @@ void scaleCourseLineWidths(CourseMapDrawing& drawing, double factor);
  * See the design notes, "Route analysis: the routes on the
  * maps of the courses".
  */
-void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes);
+void paintCourseRoutes(QPainter* painter, const CourseRoutes& routes, double min_pixels = 0.0);
 
-/** Paints the perimeter of the route analysis as a dashed grey line; the design notes, "Route analysis: the perimeter". */
-void paintRoutePerimeter(QPainter* painter, const std::vector<MapCoordF>& perimeter);
+/**
+ * Paints the perimeter of the route analysis as a dashed grey line; the design notes, "Route analysis: the perimeter".
+ *
+ * With min_pixels the line is at least so many pixels of the painter's
+ * device wide, here and for the routes: a line of the map's width cannot be
+ * made out on a screen which shows the whole map. Prints leave it at 0.
+ */
+void paintRoutePerimeter(QPainter* painter, const std::vector<MapCoordF>& perimeter, double min_pixels = 0.0);
 
 
 /** The symbol has a course role whose objects a course map draws itself: start, control, finish, marked route, description, title, start number, variant code. */

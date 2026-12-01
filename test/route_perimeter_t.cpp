@@ -19,6 +19,7 @@
 
 
 #include <cmath>
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -26,12 +27,15 @@
 #include <QtEndian>
 #include <QtTest>
 #include <QByteArray>
+#include <QColor>
 #include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QIODevice>
+#include <QImage>
 #include <QLatin1Char>
 #include <QObject>
+#include <QPainter>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -51,6 +55,7 @@
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "course/course_data.h"
+#include "course/course_map.h"
 #include "course/course_storage.h"
 #include "course/ocd_route_graph.h"
 #include "course/route_course.h"
@@ -143,6 +148,7 @@ private slots:
 	void transformTest();
 	void graphFileTest();
 	void importTest();
+	void paintTest();
 };
 
 
@@ -505,6 +511,52 @@ void RoutePerimeterTest::importTest()
 			QVERIFY(!loaded.courseData().route.isDefault());
 		}
 	}
+}
+
+
+/// With the whole map in the window the routes and the perimeter are still to be seen.
+void RoutePerimeterTest::paintTest()
+{
+	CourseRoutes routes;
+	CourseRouteLeg leg;
+	leg.route.found = true;
+	leg.route.points = pointsOf({ { 10.0, 50.5 }, { 190.0, 50.5 } });
+	routes.legs.push_back(leg);
+	auto const perimeter = pointsOf({ { 20.5, 10.5 }, { 180.5, 10.5 }, { 180.5, 90.5 }, { 20.5, 90.5 } });
+	// One pixel of the image is one millimetre of the map.
+	auto const paint = [&](double route_pixels, double perimeter_pixels) {
+		QImage image(200, 100, QImage::Format_ARGB32_Premultiplied);
+		image.fill(QColor(Qt::white));
+		QPainter painter(&image);
+		paintCourseRoutes(&painter, routes, route_pixels);
+		paintRoutePerimeter(&painter, perimeter, perimeter_pixels);
+		return image;
+	};
+	auto const darkestOfEdge = [](const QImage& image) {
+		auto darkest = 255;
+		for (int y = 15; y < 45; ++y)
+			darkest = std::min(darkest, qGray(image.pixel(20, y)));
+		return darkest;
+	};
+	// In the widths of the map, as a print has them, both are a faint trace at this size.
+	auto image = paint(0.0, 0.0);
+	QVERIFY2(image.pixelColor(100, 50).green() > 150, qPrintable(QString::number(image.pixelColor(100, 50).green())));
+	QVERIFY2(darkestOfEdge(image) > 180, qPrintable(QString::number(darkestOfEdge(image))));
+	// With the widths which the editor asks for, the route is red and the perimeter grey.
+	image = paint(1.5, 1.2);
+	QVERIFY2(image.pixelColor(100, 50).red() > 200 && image.pixelColor(100, 50).green() < 60,
+	         qPrintable(QString::number(image.pixelColor(100, 50).green())));
+	QVERIFY2(darkestOfEdge(image) < 150, qPrintable(QString::number(darkestOfEdge(image))));
+	// Where a line of the map's width is wide enough it is left as it is.
+	QImage large(2000, 1000, QImage::Format_ARGB32_Premultiplied);
+	large.fill(QColor(Qt::white));
+	{
+		QPainter painter(&large);
+		painter.scale(10.0, 10.0);
+		paintCourseRoutes(&painter, routes, 1.5);
+	}
+	QVERIFY(large.pixelColor(1000, 505).green() < 60);
+	QVERIFY(large.pixelColor(1000, 509).green() > 240);  // 0.4 mm from the middle of a line of 0.3 mm
 }
 
 

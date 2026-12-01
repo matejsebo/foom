@@ -6997,9 +6997,9 @@ void MapEditorController::drawCoursePreview(QPainter* painter, MapWidget* widget
 	paintCanvasFrame(painter, frame, map_view->calculateFinalZoomFactor());
 	// The routes which the map keeps, for the course, the part and the variant which are chosen.
 	if (show_course_routes && !preview_data.routes.isEmpty())
-		paintCourseRoutes(painter, storedCourseRoutes(*map, preview_data, course, part));
+		paintCourseRoutes(painter, storedCourseRoutes(*map, preview_data, course, part), 1.5);
 	if (show_course_routes)
-		paintRoutePerimeter(painter, preview_data.route.perimeter);
+		paintRoutePerimeter(painter, preview_data.route.perimeter, 1.2);  // both to be seen with the whole map in the window
 	painter->restore();
 }
 
