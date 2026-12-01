@@ -684,14 +684,39 @@ private:
 			unsupported(QLatin1String("File or Directory missing"));
 			return;
 		}
-		for (auto const* option : { "SymbolOption", "ColorOption" })
+		// SymbolOption: 0 no symbols or colours, 1 the symbols whose number the map has not, 2 these and a
+		// different symbol of a taken number under a new number, 3 every symbol and colour. ColorOption, which
+		// counts with 3 alone: 0 the file's colours at the top of the table, 1 at the bottom.
+		QString symbols;
+		QString colours;
+		if (auto const* field = node->child("SymbolOption"))
 		{
-			if (auto const* field = node->child(option))
-				noCounterpart(QLatin1String(option), field, "what the number means is not known; the files are imported as the step import does");
+			static const char* const ways[] = { "none", "absent", "renumber", "all" };
+			auto ok = false;
+			auto const number = field->text.trimmed().toInt(&ok);
+			if (ok && number >= 0 && number <= 3)
+				symbols = QLatin1String(ways[number]);
+			else
+				noCounterpart(QLatin1String("SymbolOption"), field, "not a number from 0 to 3; the files are imported as the step import does without \"symbols\"");
+		}
+		if (auto const* field = node->child("ColorOption"))
+		{
+			auto const number = field->text.trimmed();
+			if (number == QLatin1String("0"))
+				colours = QStringLiteral("top");
+			else if (number == QLatin1String("1"))
+				colours = QStringLiteral("bottom");
+			else
+				noCounterpart(QLatin1String("ColorOption"), field, "neither 0 nor 1; the colours go where the step import puts them");
 		}
 		for (auto const& path : qAsConst(files))
 		{
-			auto const index = add("import", { { QStringLiteral("path"), path } });
+			QJsonObject params { { QStringLiteral("path"), path } };
+			if (!symbols.isEmpty())
+				params.insert(QStringLiteral("symbols"), symbols);
+			if (symbols == QLatin1String("all") && !colours.isEmpty())
+				params.insert(QStringLiteral("colours"), colours);
+			auto const index = add("import", params);
 			if (main_step < 0)
 				main_step = index;
 		}
@@ -1527,17 +1552,14 @@ private:
 		}
 		if (auto const* returns = las.child("ReturnType"))
 		{
-			// 1 is the last returns and 2 all returns. 0 follows from the order of the values.
+			// 0 is the first returns, 1 the last and 2 all returns.
 			QString const member_name = QString::fromLatin1(member) + QLatin1String("_returns");
 			if (returns->text == QLatin1String("1"))
 				params.insert(member_name, QLatin1String("last"));
 			else if (returns->text == QLatin1String("2"))
 				params.insert(member_name, QLatin1String("all"));
 			else if (returns->text == QLatin1String("0"))
-			{
 				params.insert(member_name, QLatin1String("first"));
-				noCounterpart(prefix + QLatin1String("ReturnType"), returns, "taken as the first returns");
-			}
 			else
 				noCounterpart(prefix + QLatin1String("ReturnType"), returns, "not a return type FOOM knows (1 last, 2 all, 0 first); FOOM's own choice is kept");
 		}
@@ -1692,8 +1714,18 @@ private:
 		intervals.erase(std::unique(intervals.begin(), intervals.end()), intervals.end());
 		if (intervals.empty() || intervals.front() < 0.01 || intervals.front() > 1000.0 || intervals.back() > 10000.0)
 			return unsupported(name("Equidistance", QLatin1String("Level1")) + QLatin1String(": the set needs intervals from 1 cm to 1,000 m, the largest up to 10,000 m"));
-		if (original && std::abs(plainNumber(original) / 100.0 - intervals.front()) > 1e-9)
-			noCounterpart(original_name, original, "its meaning is not known; the lines are made at the intervals of the levels");
+		if (original)
+		{
+			// The interval from which the levels are taken: a level which is no multiple of it has its
+			// lines in pieces where the format comes from. Here every line is whole.
+			auto const original_m = plainNumber(original) / 100.0;
+			auto const multiple = [original_m](double interval) {
+				auto const times = interval / original_m;
+				return std::abs(times - std::round(times)) < 1e-6;
+			};
+			if (!(original_m > 0.0) || !std::all_of(intervals.cbegin(), intervals.cend(), multiple))
+				noCounterpart(original_name, original, "a level is no multiple of it; the lines of every level are made whole all the same");
+		}
 
 		QJsonObject set {
 		    { QStringLiteral("smoothed"), smoothed },

@@ -583,7 +583,7 @@ void RunnerBackgroundTest::lidarScript()
 	    save(path("5_CreateContourLines/Contours.ocd"), false),
 	    open,
 	    save(QStringLiteral("6_ImportAllOcds/Contour Lines.ocd"), true),
-	    stepOf("import", { { QStringLiteral("path"), path("5_CreateContourLines/Contours.ocd") } }),
+	    stepOf("import", { { QStringLiteral("path"), path("5_CreateContourLines/Contours.ocd") }, { QStringLiteral("symbols"), QStringLiteral("none") } }),
 	    save(QStringLiteral("6_ImportAllOcds/Contour Lines.ocd"), false),
 	    open,
 	    save(QStringLiteral("7_png/Map_Vegetation.ocd"), true),
@@ -620,8 +620,8 @@ void RunnerBackgroundTest::lidarScript()
 	QVERIFY(names(vegetation_warnings, "ThresholdOverlapPointsLow"));
 	QVERIFY(names(vegetation_warnings, "LasClassification"));
 	QCOMPARE(vegetation_warnings.size(), 3);
-	QVERIFY(names(script.warnings[9], "SymbolOption"));
-	QVERIFY(names(script.warnings[9], "ColorOption"));
+	// The script's import has SymbolOption 0: no symbols or colours. Nothing to warn of.
+	QVERIFY2(script.warnings[9].isEmpty(), qPrintable(script.warnings[9].join(QLatin1Char('|'))));
 	auto const report = script.report(QStringLiteral("script.xml"));
 	QCOMPARE(report.value(QLatin1String("notes")).toArray().size(), 4);
 	QCOMPARE(report.value(QLatin1String("notes")).toArray().at(0).toObject().value(QLatin1String("command")).toString(), QStringLiteral("Dem.MatchTiles"));
@@ -644,10 +644,41 @@ void RunnerBackgroundTest::lidarScript()
 	QCOMPARE(other.steps.size(), 2);
 	QCOMPARE(compact(other.steps.at(1).toObject()), compact(stepOf("point-cloud", {
 	    { QStringLiteral("files"), clouds }, { QStringLiteral("dtm_returns"), QStringLiteral("first") }, { QStringLiteral("products"), QJsonArray{} } })));
-	QCOMPARE(other.warnings[1].size(), 3);
+	// 0 is the first returns, and is no warning.
+	QCOMPARE(other.warnings[1].size(), 2);
 	QVERIFY(names(other.warnings[1], "Sharpen"));
-	QVERIFY(names(other.warnings[1], "LasDtm/ReturnType 0"));
 	QVERIFY(names(other.warnings[1], "LasDsm/ReturnType 7"));
+
+	// The numbers of File.Import.Ocd: how the symbols come, and where the colours go when all come.
+	auto const imported = [&read](int symbol_option, int color_option) {
+		return read(QByteArray(QByteArray("<File.Open><File>Template.ocd</File></File.Open><File.Import.Ocd><File>other.ocd</File><SymbolOption>")
+		                       + QByteArray::number(symbol_option) + "</SymbolOption><ColorOption>" + QByteArray::number(color_option)
+		                       + "</ColorOption></File.Import.Ocd>").constData());
+	};
+	auto const symbols_of = [](const Cli::XmlScript& read_script) { return read_script.steps.at(1).toObject().value(QLatin1String("symbols")).toString(); };
+	auto const colours_of = [](const Cli::XmlScript& read_script) { return read_script.steps.at(1).toObject().value(QLatin1String("colours")).toString(); };
+	other = imported(0, 0);
+	QCOMPARE(other.steps.size(), 2);
+	QCOMPARE(other.steps.at(1).toObject().value(QLatin1String("step")).toString(), QStringLiteral("import"));
+	QCOMPARE(symbols_of(other), QStringLiteral("none"));
+	QVERIFY(!other.steps.at(1).toObject().contains(QLatin1String("colours")));
+	QVERIFY(other.warnings[1].isEmpty());
+	QCOMPARE(symbols_of(imported(1, 1)), QStringLiteral("absent"));
+	QCOMPARE(symbols_of(imported(2, 0)), QStringLiteral("renumber"));
+	QVERIFY(!imported(2, 0).steps.at(1).toObject().contains(QLatin1String("colours")));
+	other = imported(3, 0);
+	QCOMPARE(symbols_of(other), QStringLiteral("all"));
+	QCOMPARE(colours_of(other), QStringLiteral("top"));
+	QVERIFY(other.warnings[1].isEmpty());
+	QCOMPARE(colours_of(imported(3, 1)), QStringLiteral("bottom"));
+	// A number which is none of these: a warning, and the step as it is without the member.
+	other = imported(4, 0);
+	QVERIFY(!other.steps.at(1).toObject().contains(QLatin1String("symbols")));
+	QVERIFY(names(other.warnings[1], "SymbolOption"));
+	other = imported(3, 2);
+	QCOMPARE(symbols_of(other), QStringLiteral("all"));
+	QVERIFY(!other.steps.at(1).toObject().contains(QLatin1String("colours")));
+	QVERIFY(names(other.warnings[1], "ColorOption"));
 
 	other = read("<File.Open><File>Template.ocd</File></File.Open>"
 	             "<File.SaveAs><File>out.ocd</File><Encrypt>true</Encrypt></File.SaveAs>");
@@ -688,6 +719,23 @@ void RunnerBackgroundTest::lidarScript()
 	other = contours("", "grids\\");
 	QVERIFY(other.unsupported.empty());
 	QCOMPARE(other.steps.size(), 3);
+	// EquidistanceOriginal: a warning only where a level is no multiple of it.
+	auto const original_warnings = [&read](int original_cm) {
+		auto const read_script = read(QByteArray(QByteArray("<Dem.CreateContourLines><TemplateFile>Template.ocd</TemplateFile><InputFolder>grids</InputFolder>"
+		                                                    "<OutputFolder>5_CreateContourLines</OutputFolder><CreateNotSmoothedContours>true</CreateNotSmoothedContours>"
+		                                                    "<EquidistanceOriginal>") + QByteArray::number(original_cm)
+		                                         + "</EquidistanceOriginal><EquidistanceLevel1>200</EquidistanceLevel1><EquidistanceLevel2>1000</EquidistanceLevel2>"
+		                                           "<EquidistanceLevel3>0</EquidistanceLevel3></Dem.CreateContourLines>").constData());
+		auto count = 0;
+		for (auto const& warnings : read_script.warnings)
+			count += int(warnings.filter(QStringLiteral("EquidistanceOriginal")).size());
+		return count;
+	};
+	QCOMPARE(original_warnings(200), 0);
+	QCOMPARE(original_warnings(100), 0);
+	QCOMPARE(original_warnings(50), 0);
+	QCOMPARE(original_warnings(400), 1);
+	QCOMPARE(original_warnings(300), 1);
 	QCOMPARE(compact(other.steps.at(1).toObject()), compact(stepOf("elevation-wizard", {
 	    { QStringLiteral("source"), QStringLiteral("grid") },
 	    { QStringLiteral("files"), QJsonArray{ path("grids/x_DTM.ocdDem"), path("grids/y_DTM.tif") } },
