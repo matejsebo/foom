@@ -96,6 +96,7 @@
 #include "fileformats/ocd_graphic_object.h"  // foom
 #include "fileformats/ocd_layout_image.h"  // foom
 #include "fileformats/ocd_sketch.h"  // foom
+#include "fileformats/ocd_symbol_tree.h"  // foom
 #include "fileformats/ocd_types.h"
 #include "fileformats/ocd_types_v8.h"
 #include "fileformats/ocd_types_v9.h"
@@ -1083,6 +1084,12 @@ void OcdFileExport::exportSymbols(OcdFile<Format>& file)
 	text_format_mapping.clear();
 	breakdown_list.clear();
 	prepareGraphicObjects();  // foom
+	// foom: the symbol tree, whose groups the symbols name by id
+	// (the design notes, "The symbol tree and the base colours in OCD files").
+	symbol_group_ids.clear();
+	std::vector<OcdSymbolGroup> symbol_tree_strings;
+	if (ocd_version >= 11)
+		symbol_tree_strings = symbolTreeToOcd(map->symbolTree(), &symbol_group_ids);
 	const auto num_symbols = map->getNumSymbols();
 	
 	// First pass: Collect unique symbol numbers (i.e. skip duplicates)
@@ -1148,6 +1155,8 @@ void OcdFileExport::exportSymbols(OcdFile<Format>& file)
 		file.symbols().insert(ocd_symbol);
 	}
 	exportRouteSymbol(file);  // foom
+	for (auto const& group : symbol_tree_strings)  // foom
+		addParameterString(ocd_symbol_tree_string_type, formatOcdSymbolGroup(group));
 }
 
 
@@ -1167,6 +1176,25 @@ void exportSymbolCourseFields(const Symbol* /*symbol*/, Ocd::BaseSymbolV8& /*ocd
 	// The symbol record of version 8 has no place for it.
 }
 
+// foom: the groups of the symbol tree which list a symbol. Returns false when the record has no room for all.
+template< class OcdBaseSymbol >
+bool exportSymbolGroupFields(const std::vector<int>& /*ids*/, OcdBaseSymbol& /*ocd_base_symbol*/)
+{
+	return true;  // nothing before version 11
+}
+
+bool exportSymbolGroupFields(const std::vector<int>& ids, Ocd::BaseSymbolV11& ocd_base_symbol)
+{
+	auto place = std::begin(ocd_base_symbol.group);
+	for (auto id : ids)
+	{
+		if (place == std::end(ocd_base_symbol.group))
+			return false;
+		*place++ = quint16(id);
+	}
+	return true;
+}
+
 }  // namespace
 
 template< class OcdBaseSymbol >
@@ -1181,6 +1209,12 @@ void OcdFileExport::setupBaseSymbol(const Symbol* symbol, quint32 symbol_number,
 	if (symbol->isHidden())
 		ocd_base_symbol.status |= Ocd::SymbolHidden;
 	exportSymbolCourseFields(symbol, ocd_base_symbol);  // foom
+	if (!symbol_group_ids.isEmpty()
+	    && !exportSymbolGroupFields(symbol_group_ids.value(symbol->getNumberAsString()), ocd_base_symbol))  // foom
+	{
+		addWarning(tr("Symbol %1 is in more than %2 groups of the symbol tree; only the first %2 are written.")
+		           .arg(symbol->getNumberAsString()).arg(ocd_symbol_group_places));
+	}
 
 	setupSymbolColors(symbol, ocd_base_symbol);
 	setupIcon(symbol, ocd_base_symbol);
@@ -3347,6 +3381,9 @@ void OcdFileExport::exportForeignStrings(OcdFile<Format>& file)
 			continue;
 		// Nor the DEM's string, when the map has an embedded grid: exportEmbeddedDem() writes it with the block's place.
 		if (string.type == ocd_dem_string_type && ocd_version == 2018 && map->elevationSet().embeddedGrid())
+			continue;
+		// Nor the symbol tree of the file, when the map has one: exportSymbols() writes that.
+		if (string.type == ocd_symbol_tree_string_type && ocd_version >= 11 && !map->symbolTree().empty())
 			continue;
 		// Nor guides kept by an older FOOM, when the map has guides: exportExtras() writes those.
 		if (string.type == ocd_guide_string_type && !map->guides().list.empty())

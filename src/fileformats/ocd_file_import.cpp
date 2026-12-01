@@ -89,6 +89,7 @@
 #include "fileformats/ocd_graphic_object.h"
 #include "fileformats/ocd_icon.h"
 #include "fileformats/ocd_parameter_stream_reader.h"
+#include "fileformats/ocd_symbol_tree.h"  // foom
 #include "fileformats/ocd_types_v8.h"
 #include "fileformats/ocd_types_v9.h"
 #include "fileformats/ocd_types_v10.h"
@@ -799,6 +800,60 @@ namespace {
 	}
 }
 
+// foom: the groups of the symbol tree which a symbol names,
+// see the design notes, "The symbol tree and the base colours in OCD files".
+namespace {
+
+template< class S >
+std::vector<int> symbolGroupIds(const S& /*ocd_symbol*/)
+{
+	return {};  // nothing before version 11
+}
+
+std::vector<int> symbolGroupIds(const Ocd::BaseSymbolV11& ocd_symbol)
+{
+	std::vector<int> ids;
+	for (auto id : ocd_symbol.group)
+	{
+		if (id != 0)
+			ids.push_back(int(id));
+	}
+	return ids;
+}
+
+}  // namespace
+
+
+void OcdFileImport::importSymbolGroup(const QString& param_string)
+{
+	ocd_symbol_groups.push_back(parseOcdSymbolGroup(param_string));
+}
+
+template< class F >
+void OcdFileImport::importSymbolTree(const OcdFile< F >& file)
+{
+	if (ocd_version < 11)
+		return;
+	ocd_symbol_groups.clear();
+	handleStrings(file, { { ocd_symbol_tree_string_type, &OcdFileImport::importSymbolGroup } });
+	QHash<int, QStringList> numbers_by_id;
+	for (auto it = ocd_group_symbols.constBegin(); it != ocd_group_symbols.constEnd(); ++it)
+	{
+		auto& numbers = numbers_by_id[it.key()];
+		for (auto const* symbol : it.value())
+		{
+			auto const number = symbol->getNumberAsString();
+			if (!numbers.contains(number))
+				numbers.push_back(number);
+		}
+	}
+	ocd_group_symbols.clear();
+	auto tree = symbolTreeFromOcd(ocd_symbol_groups, numbers_by_id);
+	if (!tree.empty())
+		map->setSymbolTree(std::move(tree));
+}
+
+
 template< class F >
 void OcdFileImport::importSymbols(const OcdFile< F >& file)
 {
@@ -843,8 +898,11 @@ void OcdFileImport::importSymbols(const OcdFile< F >& file)
 		
 		map->addSymbol(symbol, pos);
 		symbol_index[ocd_symbol.number] = symbol;
+		for (auto id : symbolGroupIds(ocd_symbol))  // foom
+			ocd_group_symbols[id].push_back(symbol);
 	}
 	resolveSubsymbols();
+	importSymbolTree(file);  // foom
 	
 	for (auto ocd_symbol_entry : file.symbols())
 	{

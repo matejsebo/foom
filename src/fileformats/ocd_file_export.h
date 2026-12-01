@@ -347,6 +347,8 @@ private:
 	
 	MapCoord area_offset;
 	bool foreign_data_checked = false;  // foom
+	/// foom: the ids of the groups of the symbol tree which list a symbol, by the symbol's number
+	QHash<QString, std::vector<int>> symbol_group_ids;
 	
 	// foom: writing from the course data, the design notes, "OCD files from the course data"
 	struct CourseRecord

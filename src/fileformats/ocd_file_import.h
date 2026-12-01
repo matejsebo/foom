@@ -44,6 +44,7 @@
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/text_symbol.h"
 #include "fileformats/file_import_export.h"
+#include "fileformats/ocd_symbol_tree.h"  // foom
 #include "fileformats/ocd_types.h"
 #include "fileformats/ocd_types_v8.h" // IWYU pragma: keep
 
@@ -214,6 +215,13 @@ protected:
 	template< class F >
 	void importSymbols(const OcdFile< F >& file);
 	
+	/// foom: one string of the symbol tree
+	void importSymbolGroup(const QString& param_string);
+	
+	/// foom: the symbol tree, from its strings and the groups which the symbols name
+	template< class F >
+	void importSymbolTree(const OcdFile< F >& file);
+	
 	void resolveSubsymbols();
 	
 	
@@ -378,6 +386,12 @@ protected:
 	
 	/// foom: the identifiers of the file's base colours by their numbers
 	QHash<int, QString> ocd_base_colours;
+	
+	/// foom: the groups of the symbol tree in the order of the file
+	std::vector<OcdSymbolGroup> ocd_symbol_groups;
+	
+	/// foom: the symbols which name a group of the symbol tree, by the group's id
+	QHash<int, std::vector<const Symbol*>> ocd_group_symbols;
 	
 	/// maps OCD symbol number to oo-mapper symbol object
 	QHash<unsigned int, Symbol *> symbol_index;
