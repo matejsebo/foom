@@ -713,7 +713,8 @@ void EditPointTool::updateStatusText()
 	QString text;
 	if (text_editor)
 	{
-		text = tr("<b>%1</b>: Finish editing. ").arg(ModifierKey::escape());
+		text = text_editor->pathOverflowHint()  // foom
+		       + tr("<b>%1</b>: Finish editing. ").arg(ModifierKey::escape());
 	}
 	else if (editingInProgress())
 	{

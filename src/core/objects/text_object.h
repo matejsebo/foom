@@ -314,6 +314,12 @@ public:
 	 */
 	QPolygonF calcPathTextRange(int begin, int end) const;
 	
+	/**
+	 * foom: True for a text which follows its anchor path and is longer than
+	 * the path, so that its end is not drawn.
+	 */
+	bool pathTextOverflows() const;
+	
 	/** Return the index of the character or the line number corresponding to a particular text coordinate.
 	 *  Returns -1 if the coordinate is not at a text position.
 	 *  If find_line_only is true, the line number is returned, otherwise the index of the character.

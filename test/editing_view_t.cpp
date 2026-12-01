@@ -46,6 +46,7 @@
 #include <QRectF>
 #include <QSettings>
 #include <QSlider>
+#include <QStatusBar>
 #include <QString>
 #include <QTemporaryDir>
 #include <QToolBar>
@@ -660,6 +661,61 @@ private slots:
 			QPointF const on_letter = layout.glyph_centres[3] + QPointF(tangent.y(), -tangent.x()) * (0.5 * (layout.box_bottom + layout.box_top));
 			QVERIFY(blueAt(draw(), on_letter));
 		}
+	}
+
+	// A line text which is typed longer than its path loses its end on the
+	// map; the hint of the edit tool says so for as long as it is so.
+	void lineTextOverflowHint()
+	{
+		BasicMap m;
+		auto* symbol = new TextSymbol();
+		symbol->setColor(m.black);
+		symbol->setFontFamily(QStringLiteral("Arial"));
+		symbol->setFontSize(qRound(12.0 / 72.0 * 25.4 * 1000.0));
+		symbol->setFollowsPath(true);
+		symbol->setNumberComponent(0, 804);
+		m.map->addSymbol(symbol, m.map->getNumSymbols());
+		auto* text = new TextObject(symbol);
+		text->setText(QStringLiteral("Bach"));
+		text->setAnchorPath({ MapCoord(0.0, 0.0), MapCoord(60.0, 0.0) });
+		m.map->addObject(text);
+		Editor e(m.map);
+		text->update();
+		QVERIFY(!text->pathTextOverflows());
+		auto const layout = symbol->layoutPathText(text);
+		QVERIFY(layout.glyph_centres.size() == 4);
+
+		e.editor->setTool(new EditPointTool(e.editor, nullptr));
+		m.map->clearObjectSelection(false);
+		m.map->addObjectToSelection(text, true);
+		// On the second letter, above the path.
+		auto const place = e.pixel(layout.glyph_centres[1].x(), layout.glyph_centres[1].y() - 0.3 * layout.box_top);
+		QMouseEvent hover(QEvent::MouseMove, place, e.map_widget->mapToGlobal(place), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(e.map_widget, &hover);
+		QTest::mouseClick(e.map_widget, Qt::LeftButton, {}, place);
+		QVERIFY(e.window->shortcutsBlocked());  // the text is open for typing
+		auto const* status = e.window->statusBar()->findChild<QLabel*>();
+		QVERIFY(status);
+		QVERIFY2(status->text().contains(QLatin1String("Finish editing")), qPrintable(status->text()));
+		QVERIFY2(!status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
+		QTest::keyClicks(e.map_widget, QStringLiteral("alder bank and birch and thorn yard and more of it"));
+		auto const* typed = m.map->getCurrentPart()->getObject(0)->asText();
+		QVERIFY(typed->pathTextOverflows());
+		QVERIFY2(status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
+		for (int i = 0; i < 50; ++i)
+			QTest::keyClick(e.map_widget, Qt::Key_Backspace);
+		QVERIFY(!typed->pathTextOverflows());
+		QVERIFY2(!status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
+		QTest::keyClick(e.map_widget, Qt::Key_Escape);
+		e.editor->setTool(nullptr);
+
+		// A text which follows no path is never too long for one.
+		auto* plain = new TextObject(m.text);
+		plain->setAnchorPosition(MapCoordF(0.0, 20.0));
+		plain->setText(QStringLiteral("alder bank and birch and thorn yard and more of it"));
+		m.map->addObject(plain);
+		plain->update();
+		QVERIFY(!plain->pathTextOverflows());
 	}
 
 	// A text which is open for typing when the window is closed is taken

@@ -457,6 +457,13 @@ QPolygonF TextObject::calcPathTextRange(int begin, int end) const
 	return range;
 }
 
+// foom
+bool TextObject::pathTextOverflows() const
+{
+	return followsPath() && coords.size() >= 2 && !text.isEmpty()
+	       && static_cast<const TextSymbol*>(symbol)->layoutPathText(this).overflow;
+}
+
 // FIXME actually this is two functions, selected by parameter find_line_only; make two functions or return TextObjectLineInfo reference
 int TextObject::calcTextPositionAt(const QPointF& point, bool find_line_only) const
 {

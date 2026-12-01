@@ -376,6 +376,13 @@ void LineTextTest::drawTool()
 	editor.click(30.0, 30.0);
 	QTest::keyClick(editor.widget, Qt::Key_Return);
 	QTest::keyClicks(editor.widget, QStringLiteral("Xyz"));
+	// The hint says so when the text has become longer than its path, whose end is then not drawn.
+	QVERIFY2(!status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
+	QTest::keyClicks(editor.widget, QStringLiteral("Alder bank and birch and thorn yard"));
+	QVERIFY2(status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
+	for (int i = 0; i < 35; ++i)
+		QTest::keyClick(editor.widget, Qt::Key_Backspace);
+	QVERIFY2(!status->text().contains(QLatin1String("longer than its path")), qPrintable(status->text()));
 	QTest::keyClick(editor.widget, Qt::Key_Escape, Qt::ControlModifier);
 	QCOMPARE(part->getNumObjects(), objects_before);
 	QVERIFY(qobject_cast<DrawLineTextTool*>(editor.editor->getTool()));

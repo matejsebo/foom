@@ -137,6 +137,12 @@ public:
 	/** foom: Returns the position of the text cursor in the text. */
 	int cursorPosition() const { return cursor_position; }
 	
+	/**
+	 * foom: For the status bar of a tool: says that the text is longer than
+	 * the path which it follows, when it is; else empty.
+	 */
+	QString pathOverflowHint() const;
+	
 	/** foom: Puts the glyph in place of the selection, as typing does (the design notes, "Insert glyphs"). */
 	void insertGlyph(const QString& glyph);
 	

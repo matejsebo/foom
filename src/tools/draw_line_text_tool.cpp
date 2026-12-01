@@ -336,6 +336,8 @@ void DrawLineTextTool::updateTextPreview()
 	text->update();
 	text_renderables.insertRenderablesOfObject(text);
 	updateTextDirtyRect();
+	if (text_editor)
+		updateTextStatus();  // the hint says whether the text fits its path
 }
 
 void DrawLineTextTool::updateTextDirtyRect()
@@ -361,7 +363,8 @@ void DrawLineTextTool::updateTextDirtyRect()
 
 void DrawLineTextTool::updateTextStatus()
 {
-	setStatusBarText(tr("<b>Type</b> the text. ")
+	setStatusBarText((text_editor ? text_editor->pathOverflowHint() : QString{})
+	                 + tr("<b>Type</b> the text. ")
 	                 + tr("<b>%1</b>, <b>%2</b>: Finish the text. ").arg(ModifierKey::return_key(), ModifierKey::escape())
 	                 + tr("<b>%1+%2</b>: Cancel the text. ").arg(ModifierKey::control(), ModifierKey::escape()));
 }

@@ -195,6 +195,15 @@ TextObjectEditorHelper::~TextObjectEditorHelper()
 }
 
 
+// foom
+QString TextObjectEditorHelper::pathOverflowHint() const
+{
+	if (!text_object->pathTextOverflows())
+		return {};
+	return tr("<b>The text is longer than its path</b>: its end is not drawn. ");
+}
+
+
 void TextObjectEditorHelper::claimFocus()
 {
 	if (qApp->applicationState() == Qt::ApplicationActive)
