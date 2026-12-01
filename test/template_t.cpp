@@ -401,7 +401,10 @@ private slots:
 		auto projected = georef.toProjectedCoords(LatLon(54.558203, -3.393209), &ok);
 		QVERIFY(ok);
 		auto expected = QPointF{310000, 519000};
-		if (QLineF(projected, expected).length() > 0.5)
+		// foom: PROJ shifts the datum by the grid file of this system where it is
+		// installed, and by seven parameters elsewhere; the two answers are 0.9 m
+		// apart at this point.
+		if (QLineF(projected, expected).length() > 1.0)
 			QCOMPARE(projected, expected);
 		else
 			QVERIFY2(true, "SRS from GeoTIFF is okay");
