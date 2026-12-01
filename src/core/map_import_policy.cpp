@@ -44,9 +44,11 @@ namespace OpenOrienteering {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::MapImportPolicy", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::MapImportPolicy", text);
 }
 
 using Number = std::array<int, 3>;
@@ -276,7 +278,7 @@ MapImportResult importMapWithPolicy(Map& map, Map& imported, const MapImportPoli
 			}
 		}
 		if (result.objects_dropped > 0)
-			result.warnings.append(tr("%n object(s) left out: the map has no symbol of their number.", result.objects_dropped));
+			result.warnings.append(QCoreApplication::translate("OpenOrienteering::MapImportPolicy", "%n object(s) left out: the map has no symbol of their number.", nullptr, result.objects_dropped));
 	}
 
 	// What the map has before
@@ -371,7 +373,7 @@ MapImportResult importMapWithPolicy(Map& map, Map& imported, const MapImportPoli
 		}
 	}
 	if (result.symbols_renumbered > 0)
-		result.warnings.append(tr("%n symbol(s) renumbered: their number was taken by a different symbol.", result.symbols_renumbered));
+		result.warnings.append(QCoreApplication::translate("OpenOrienteering::MapImportPolicy", "%n symbol(s) renumbered: their number was taken by a different symbol.", nullptr, result.symbols_renumbered));
 
 	// New colours which no symbol uses any longer go again. The others stay where OOM's import put them, at
 	// their place in the file's order among the colours shared with the map; under "All symbols" they are a

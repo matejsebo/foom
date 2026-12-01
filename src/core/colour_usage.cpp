@@ -37,9 +37,11 @@ namespace OpenOrienteering {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::ColourUsage", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::ColourUsage", text);
 }
 
 }  // namespace
@@ -113,11 +115,11 @@ QString colourUsageText(const std::vector<ColourUse>& usage)
 		result += QLatin1String(": ");
 		QStringList parts;
 		if (!use.symbols.isEmpty())
-			parts.append(tr("%n symbol(s)", int(use.symbols.size())) + QLatin1String(", ") + tr("%n object(s)", use.objects));
+			parts.append(QCoreApplication::translate("OpenOrienteering::ColourUsage", "%n symbol(s)", nullptr, int(use.symbols.size())) + QLatin1String(", ") + QCoreApplication::translate("OpenOrienteering::ColourUsage", "%n object(s)", nullptr, use.objects));
 		if (!use.mixed_into.isEmpty())
 			parts.append(tr("mixed into %1").arg(use.mixed_into.join(QLatin1String(", "))));
 		if (use.templates > 0)
-			parts.append(tr("plate of %n template(s)", use.templates));
+			parts.append(QCoreApplication::translate("OpenOrienteering::ColourUsage", "plate of %n template(s)", nullptr, use.templates));
 		if (!use.used)
 			parts.append(tr("not used"));
 		result += parts.join(QLatin1String("; "));

@@ -40,9 +40,11 @@ namespace OpenOrienteering {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::ColourLoad", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::ColourLoad", text);
 }
 
 QString key(const QString& name)
@@ -121,7 +123,7 @@ ColourCrt readColourCrt(const QByteArray& data, QString* message)
 		if (crt.rows.empty())
 			*message = tr("The cross-reference table has no row of two colour numbers.");
 		else if (crt.skipped > 0)
-			*message = tr("%n line(s) of the cross-reference table are not two colour numbers and were skipped.", crt.skipped);
+			*message = QCoreApplication::translate("OpenOrienteering::ColourLoad", "%n line(s) of the cross-reference table are not two colour numbers and were skipped.", nullptr, crt.skipped);
 	}
 	return crt;
 }

@@ -401,6 +401,11 @@ add_system_test(ocd_layout_image_t)  # foom: the design notes, OCD embedded imag
 add_system_test(ocd_graphic_object_t)  # foom: the design notes, Graphic and layout objects in OCD files
 add_system_test(ocd_symbol_tree_t)  # foom: the design notes, The symbol tree and the base colours in OCD files
 add_system_test(ocd_colour_table_t)  # foom: the design notes, The colour table written to OCD files
+add_system_test(english_plurals_t)  # foom: the design notes, English singular and plural
+target_compile_definitions(english_plurals_t PRIVATE
+  "FOOM_ENGLISH_TS=\"${PROJECT_SOURCE_DIR}/translations/OpenOrienteering_en.ts\""
+  "FOOM_ENGLISH_QM=\"${PROJECT_BINARY_DIR}/translations/OpenOrienteering_en.qm\"")
+add_dependencies(english_plurals_t Mapper_translations)
 add_system_test(ocd_sketch_t)  # foom: the design notes, Sketch strokes in OCD files
 add_system_test(ocd_guide_t)  # foom: the design notes, OCD string type 26
 add_system_test(ocd2018_t)

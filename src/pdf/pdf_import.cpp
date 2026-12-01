@@ -68,9 +68,11 @@ namespace OpenOrienteering {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::PdfImport", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::PdfImport", text);
 }
 
 constexpr double mm_per_point = 25.4 / 72.0;
@@ -654,7 +656,7 @@ PdfImportResult readPage(const QString& path, Map& map, const PdfImportOptions& 
 	auto const pages = doc.getNumPages();
 	if (options.page < 1 || options.page > pages)
 	{
-		result.error = tr("The file has no page %1; it has %n page(s).", pages).arg(options.page);
+		result.error = QCoreApplication::translate("OpenOrienteering::PdfImport", "The file has no page %1; it has %n page(s).", nullptr, pages).arg(options.page);
 		return result;
 	}
 	auto* page = doc.getPage(options.page);
@@ -676,17 +678,17 @@ PdfImportResult readPage(const QString& path, Map& map, const PdfImportOptions& 
 	result.objects = result.areas + result.lines + result.texts;
 
 	if (result.images > 0)
-		result.warnings << tr("%n embedded image(s) skipped.", result.images);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n embedded image(s) skipped.", nullptr, result.images);
 	if (result.shadings > 0)
-		result.warnings << tr("%n shading(s) skipped.", result.shadings);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n shading(s) skipped.", nullptr, result.shadings);
 	if (result.patterns > 0)
-		result.warnings << tr("%n pattern fill(s) skipped.", result.patterns);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n pattern fill(s) skipped.", nullptr, result.patterns);
 	if (result.invisible_texts > 0)
-		result.warnings << tr("%n invisible text run(s) skipped.", result.invisible_texts);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n invisible text run(s) skipped.", nullptr, result.invisible_texts);
 	if (collector.long_dashes > 0)
-		result.warnings << tr("%n dash pattern(s) with more than one dash and gap: the first dash and gap were taken.", collector.long_dashes);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n dash pattern(s) with more than one dash and gap: the first dash and gap were taken.", nullptr, collector.long_dashes);
 	if (collector.missing_unicode > 0)
-		result.warnings << tr("%n glyph(s) without a Unicode mapping were left out of the text.", collector.missing_unicode);
+		result.warnings << QCoreApplication::translate("OpenOrienteering::PdfImport", "%n glyph(s) without a Unicode mapping were left out of the text.", nullptr, collector.missing_unicode);
 	if (result.objects == 0)
 		result.warnings << tr("Page %1 has no vector content.").arg(options.page);
 	result.ok = true;

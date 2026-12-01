@@ -52,9 +52,11 @@ namespace OpenOrienteering {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::PrintOutput", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::PrintOutput", text);
 }
 
 void setError(QString* error, const QString& message)
@@ -152,9 +154,9 @@ QStringList HiddenContent::lines() const
 {
 	QStringList result;
 	for (auto const& entry : symbols)
-		result.append(tr("Hidden symbol %1: %n object(s)", entry.objects).arg(entry.name));
+		result.append(QCoreApplication::translate("OpenOrienteering::PrintOutput", "Hidden symbol %1: %n object(s)", nullptr, entry.objects).arg(entry.name));
 	for (auto const& entry : parts)
-		result.append(tr("Hidden part %1: %n object(s)", entry.objects).arg(entry.name));
+		result.append(QCoreApplication::translate("OpenOrienteering::PrintOutput", "Hidden part %1: %n object(s)", nullptr, entry.objects).arg(entry.name));
 	return result;
 }
 

@@ -44,9 +44,11 @@ namespace ops {
 
 namespace {
 
-QString tr(const char* text, int n = -1)
+// A text which counts something is not translated through this: the tool which collects the texts
+// takes a text for a counted one only where QCoreApplication::translate() has the count itself.
+QString tr(const char* text)
 {
-	return QCoreApplication::translate("OpenOrienteering::ImportPoints", text, nullptr, n);
+	return QCoreApplication::translate("OpenOrienteering::ImportPoints", text);
 }
 
 int countOutsideQuotes(const QString& line, QChar delimiter)
@@ -326,9 +328,9 @@ OpResult importPoints(const Map& map, const QString& text, const ImportPointsPar
 	
 	QStringList warnings;
 	if (params.code_column >= 0 && defaulted > 0)
-		warnings.push_back(tr("%n point(s) got the default symbol.", defaulted));
+		warnings.push_back(QCoreApplication::translate("OpenOrienteering::ImportPoints", "%n point(s) got the default symbol.", nullptr, defaulted));
 	if (!skipped.isEmpty())
-		warnings.push_back(tr("Skipped line(s) without coordinates: %1.", skipped.size()).arg(skipped.join(QLatin1String(", "))));
+		warnings.push_back(QCoreApplication::translate("OpenOrienteering::ImportPoints", "Skipped line(s) without coordinates: %1.", nullptr, skipped.size()).arg(skipped.join(QLatin1String(", "))));
 	result.warning = warnings.join(QLatin1Char('\n'));
 	return result;
 }

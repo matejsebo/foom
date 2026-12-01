@@ -4,7 +4,7 @@
 <context>
     <name>OcdFileExport</name>
     <message numerus="yes">
-        <location filename="../src/fileformats/ocd_file_export.cpp" line="3435"/>
+        <location filename="../src/fileformats/ocd_file_export.cpp" line="3444"/>
         <source>%n parameter string(s) and %1 object(s) kept from the imported file are not written, because %2.</source>
         <translation>
             <numerusform>%n parameter string and %1 object(s) kept from the imported file are not written, because %2.</numerusform>
@@ -12,7 +12,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/fileformats/ocd_file_export.cpp" line="3964"/>
+        <location filename="../src/fileformats/ocd_file_export.cpp" line="3973"/>
         <source>%n course object(s) have no map object and are not written.</source>
         <translation>
             <numerusform>%n course object has no map object and is not written.</numerusform>
@@ -20,7 +20,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/fileformats/ocd_file_export.cpp" line="3998"/>
+        <location filename="../src/fileformats/ocd_file_export.cpp" line="4007"/>
         <source>%n image(s) are not saved: OCD files of this version cannot hold images.</source>
         <translation>
             <numerusform>%n image is not saved: OCD files of this version cannot hold images.</numerusform>
@@ -28,7 +28,7 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/fileformats/ocd_file_export.cpp" line="4009"/>
+        <location filename="../src/fileformats/ocd_file_export.cpp" line="4018"/>
         <source>%n guide(s) are not saved: OCD files of this version cannot hold guides.</source>
         <translation>
             <numerusform>%n guide is not saved: OCD files of this version cannot hold guides.</numerusform>
@@ -60,6 +60,17 @@
     </message>
 </context>
 <context>
+    <name>OpenOrienteering::ColourLoad</name>
+    <message numerus="yes">
+        <location filename="../src/core/colour_load.cpp" line="126"/>
+        <source>%n line(s) of the cross-reference table are not two colour numbers and were skipped.</source>
+        <translation>
+            <numerusform>%n line of the cross-reference table is not two colour numbers and was skipped.</numerusform>
+            <numerusform>%n lines of the cross-reference table are not two colour numbers and were skipped.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>OpenOrienteering::ColourTools</name>
     <message numerus="yes">
         <location filename="../src/gui/widgets/colour_tools_menu.cpp" line="92"/>
@@ -67,6 +78,33 @@
         <translation>
             <numerusform>%n colour in the file. Colours of the same name take their CMYK values.</numerusform>
             <numerusform>%n colours in the file. Colours of the same name take their CMYK values.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::ColourUsage</name>
+    <message numerus="yes">
+        <location filename="../src/core/colour_usage.cpp" line="118"/>
+        <source>%n symbol(s)</source>
+        <translation>
+            <numerusform>%n symbol</numerusform>
+            <numerusform>%n symbols</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/core/colour_usage.cpp" line="118"/>
+        <source>%n object(s)</source>
+        <translation>
+            <numerusform>%n object</numerusform>
+            <numerusform>%n objects</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/core/colour_usage.cpp" line="122"/>
+        <source>plate of %n template(s)</source>
+        <translation>
+            <numerusform>plate of %n template</numerusform>
+            <numerusform>plate of %n templates</numerusform>
         </translation>
     </message>
 </context>
@@ -177,7 +215,7 @@
 <context>
     <name>OpenOrienteering::Format</name>
     <message numerus="yes">
-        <location filename="../src/fileformats/ocd_file_export.cpp" line="3759"/>
+        <location filename="../src/fileformats/ocd_file_export.cpp" line="3768"/>
         <source>%n object record(s) kept from the imported file do not fit this version and are not written.</source>
         <translation>
             <numerusform>%n object record kept from the imported file does not fit this version and is not written.</numerusform>
@@ -220,6 +258,25 @@
         <translation>
             <numerusform>%n without a valid position</numerusform>
             <numerusform>%n without a valid position</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::ImportPoints</name>
+    <message numerus="yes">
+        <location filename="../src/core/ops/import_points.cpp" line="331"/>
+        <source>%n point(s) got the default symbol.</source>
+        <translation>
+            <numerusform>%n point got the default symbol.</numerusform>
+            <numerusform>%n points got the default symbol.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/core/ops/import_points.cpp" line="333"/>
+        <source>Skipped line(s) without coordinates: %1.</source>
+        <translation>
+            <numerusform>Skipped line without coordinates: %1.</numerusform>
+            <numerusform>Skipped lines without coordinates: %1.</numerusform>
         </translation>
     </message>
 </context>
@@ -513,6 +570,41 @@
             <numerusform>Copied %n objects as WKT</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <location filename="../src/course/route_course.cpp" line="633"/>
+        <source>%n leg(s) have no route: something impassable lies between their ends. They count with their straight length.</source>
+        <translation>
+            <numerusform>%n leg has no route: something impassable lies between its ends. It counts with its straight length.</numerusform>
+            <numerusform>%n legs have no route: something impassable lies between their ends. They count with their straight length.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/course/route_course.cpp" line="635"/>
+        <source>%n leg(s) lie out of the perimeter. They count with their straight length.</source>
+        <translation>
+            <numerusform>%n leg lies out of the perimeter. It counts with its straight length.</numerusform>
+            <numerusform>%n legs lie out of the perimeter. They count with their straight length.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::MapImportPolicy</name>
+    <message numerus="yes">
+        <location filename="../src/core/map_import_policy.cpp" line="281"/>
+        <source>%n object(s) left out: the map has no symbol of their number.</source>
+        <translation>
+            <numerusform>%n object left out: the map has no symbol of its number.</numerusform>
+            <numerusform>%n objects left out: the map has no symbol of their number.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/core/map_import_policy.cpp" line="376"/>
+        <source>%n symbol(s) renumbered: their number was taken by a different symbol.</source>
+        <translation>
+            <numerusform>%n symbol renumbered: its number was taken by a different symbol.</numerusform>
+            <numerusform>%n symbols renumbered: their number was taken by a different symbol.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>OpenOrienteering::MapInformation</name>
@@ -601,6 +693,84 @@
         <translation>
             <numerusform>Unable to load one object, reason: %1</numerusform>
             <numerusform>Unable to load %n objects, reason: %1</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::PdfImport</name>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="659"/>
+        <source>The file has no page %1; it has %n page(s).</source>
+        <translation>
+            <numerusform>The file has no page %1; it has %n page.</numerusform>
+            <numerusform>The file has no page %1; it has %n pages.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="681"/>
+        <source>%n embedded image(s) skipped.</source>
+        <translation>
+            <numerusform>%n embedded image skipped.</numerusform>
+            <numerusform>%n embedded images skipped.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="683"/>
+        <source>%n shading(s) skipped.</source>
+        <translation>
+            <numerusform>%n shading skipped.</numerusform>
+            <numerusform>%n shadings skipped.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="685"/>
+        <source>%n pattern fill(s) skipped.</source>
+        <translation>
+            <numerusform>%n pattern fill skipped.</numerusform>
+            <numerusform>%n pattern fills skipped.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="687"/>
+        <source>%n invisible text run(s) skipped.</source>
+        <translation>
+            <numerusform>%n invisible text run skipped.</numerusform>
+            <numerusform>%n invisible text runs skipped.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="689"/>
+        <source>%n dash pattern(s) with more than one dash and gap: the first dash and gap were taken.</source>
+        <translation>
+            <numerusform>%n dash pattern with more than one dash and gap: the first dash and gap were taken.</numerusform>
+            <numerusform>%n dash patterns with more than one dash and gap: the first dash and gap were taken.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/pdf/pdf_import.cpp" line="691"/>
+        <source>%n glyph(s) without a Unicode mapping were left out of the text.</source>
+        <translation>
+            <numerusform>%n glyph without a Unicode mapping was left out of the text.</numerusform>
+            <numerusform>%n glyphs without a Unicode mapping were left out of the text.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::PrintOutput</name>
+    <message numerus="yes">
+        <location filename="../src/core/print_output.cpp" line="157"/>
+        <source>Hidden symbol %1: %n object(s)</source>
+        <translation>
+            <numerusform>Hidden symbol %1: %n object</numerusform>
+            <numerusform>Hidden symbol %1: %n objects</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/core/print_output.cpp" line="159"/>
+        <source>Hidden part %1: %n object(s)</source>
+        <translation>
+            <numerusform>Hidden part %1: %n object</numerusform>
+            <numerusform>Hidden part %1: %n objects</numerusform>
         </translation>
     </message>
 </context>
