@@ -25,6 +25,7 @@
 #include <utility>
 
 #include <QtGlobal>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -32,6 +33,7 @@
 #include <QMetaObject>
 #include <QPainter>
 #include <QPointF>
+#include <QSemaphore>
 #include <QVector>
 #include <QStringList>
 #include <QStandardPaths>
@@ -279,13 +281,17 @@ bool TileServiceTemplate::loadTemplateFileImpl()
 	bool ok = false;
 	// The worker opens the source; a WMTS source fetches its capabilities
 	// document now. Events keep flowing meanwhile (ExcludeUserInputEvents).
-	QEventLoop loop;
+	// The worker itself says when it is done: an event loop which waits for
+	// a queued call to end it does not return on macOS (Qt 5.15) when it
+	// excludes the user's input and is the first event loop of the process.
+	QSemaphore opened;
 	auto* w = worker;
 	QMetaObject::invokeMethod(worker, [&, w]() {
 		ok = w->open(source, crs_spec, reference, service_.user, service_.password, &error, &base);
-		QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+		opened.release();
 	}, Qt::QueuedConnection);
-	loop.exec(QEventLoop::ExcludeUserInputEvents);
+	while (!opened.tryAcquire(1, 10))
+		QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 	if (!ok)
 	{
 		setErrorString(error);
