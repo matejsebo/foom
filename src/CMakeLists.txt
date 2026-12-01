@@ -134,6 +134,7 @@ set(Mapper_Common_SRCS
   course/course_symbols.cpp  # foom
   course/course_sync.cpp  # foom
   course/ocd_course_records.cpp  # foom
+  course/ocd_route_graph.cpp  # foom
   course/route_course.cpp  # foom
   course/route_search.cpp  # foom
   course/route_settings.cpp  # foom

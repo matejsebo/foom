@@ -39,6 +39,8 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QFlags>
 #include <QFontMetricsF>
 #include <QIODevice>
@@ -61,6 +63,7 @@
 #include "course/course_data.h"  // foom
 #include "course/course_storage.h"  // foom
 #include "course/ocd_course_records.h"  // foom
+#include "course/ocd_route_graph.h"  // foom
 #include "core/map_view.h"
 #include "core/object_groups.h"
 #include "core/objects/image_object.h"  // foom
@@ -2907,6 +2910,23 @@ void OcdFileImport::importCourseData(bool course_file)
 		return;
 	if (data.isEmpty())
 		return;
+	// The perimeter of the route analysis stands at the end of the file of the graph which
+	// the settings' string names; "Route analysis: the perimeter".
+	if (data.route.perimeter.empty())
+	{
+		for (auto const& string : map->foreignData().strings)
+		{
+			if (string.type != 1088)
+				continue;
+			auto const graph_path = findOcdRouteGraphFile(ocdRouteGraphFileName(QString::fromUtf8(string.data.constData())), path);
+			QFile graph(graph_path);
+			if (graph_path.isEmpty() || !graph.open(QIODevice::ReadOnly))
+				continue;
+			QString problem;
+			if (!readOcdRouteGraphPerimeter(graph, data.route.perimeter, &problem))
+				addWarning(tr("The perimeter of the route analysis was not read from %1: %2").arg(QFileInfo(graph_path).fileName(), problem));
+		}
+	}
 	// The routes of the file's route analysis become kept routes; "Route analysis: the routes in OCD files".
 	OcdCourse::takeRoutes(*map, data.routes);
 	map->setCourseData(std::move(data));

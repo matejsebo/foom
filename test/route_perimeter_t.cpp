@@ -23,18 +23,26 @@
 #include <vector>
 
 #include <QtGlobal>
+#include <QtEndian>
 #include <QtTest>
 #include <QByteArray>
+#include <QBuffer>
+#include <QDir>
+#include <QFile>
+#include <QIODevice>
 #include <QLatin1Char>
 #include <QObject>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
+#include <QTemporaryDir>
 #include <QTransform>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
 #include "global.h"
 #include "core/map.h"
+#include "core/foreign_data.h"
 #include "core/map_coord.h"
 #include "core/map_transform.h"
 #include "core/objects/object.h"
@@ -44,10 +52,14 @@
 #include "core/symbols/symbol.h"
 #include "course/course_data.h"
 #include "course/course_storage.h"
+#include "course/ocd_route_graph.h"
 #include "course/route_course.h"
 #include "course/route_search.h"
 #include "course/route_settings.h"
 #include "course/route_terrain.h"
+#include "fileformats/file_format.h"
+#include "fileformats/file_format_registry.h"
+#include "fileformats/file_import_export.h"
 #include "undo/object_undo.h"
 
 using namespace OpenOrienteering;
@@ -129,6 +141,8 @@ private slots:
 	void searchTest();
 	void courseTest();
 	void transformTest();
+	void graphFileTest();
+	void importTest();
 };
 
 
@@ -288,6 +302,197 @@ void RoutePerimeterTest::transformTest()
 	QCOMPARE(moved.size(), std::size_t(3));
 	QVERIFY(std::abs(moved[0].x() - 11.0) < 1e-6 && std::abs(moved[0].y() - 1.0) < 1e-6);
 	QVERIFY(std::abs(moved[2].x() - 25.0) < 1e-6 && std::abs(moved[2].y() - 9.0) < 1e-6);
+}
+
+
+namespace {
+
+/**
+ * A file of the routing graph without nodes: the header of 76 bytes, which
+ * begins with the length of its name, and the points behind it. The place
+ * of the points which the header names is moved by place_shift.
+ */
+QByteArray graphFile(const std::vector<MapCoordF>& points, int place_shift = 0)
+{
+	QByteArray bytes(76 + 8 * int(points.size()), '\0');
+	auto* d = reinterpret_cast<uchar*>(bytes.data());
+	d[0] = 8;
+	qToLittleEndian<qint32>(3, d + 12);
+	qToLittleEndian<qint32>(2, d + 16);
+	d[23] = uchar(points.size());
+	qToLittleEndian<qint64>(76 + place_shift, d + 24);
+	for (std::size_t i = 0; i < points.size(); ++i)
+	{
+		// Hundredths of a millimetre times 256, y upwards.
+		qToLittleEndian<qint32>(qint32(qRound(points[i].x() * 100.0)) * 256, d + 76 + 8 * i);
+		qToLittleEndian<qint32>(qint32(qRound(-points[i].y() * 100.0)) * 256, d + 76 + 8 * i + 4);
+	}
+	return bytes;
+}
+
+bool readGraph(QByteArray bytes, std::vector<MapCoordF>& perimeter, QString* problem = nullptr)
+{
+	QBuffer buffer(&bytes);
+	return buffer.open(QIODevice::ReadOnly) && readOcdRouteGraphPerimeter(buffer, perimeter, problem);
+}
+
+bool writeFile(const QString& path, const QByteArray& bytes)
+{
+	QFile file(path);
+	return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+}  // namespace
+
+
+/// The perimeter at the end of the file of the graph which an OCD course file names.
+void RoutePerimeterTest::graphFileTest()
+{
+	// Three points, the one drawn last first in the file.
+	std::vector<MapCoordF> perimeter;
+	QString problem;
+	QVERIFY(readGraph(graphFile(pointsOf({ { 77.4, 101.01 }, { 69.41, 34.85 }, { -55.37, 30.85 } })), perimeter, &problem));
+	QVERIFY(problem.isEmpty());
+	QCOMPARE(perimeter.size(), std::size_t(3));
+	auto const at = [&perimeter](std::size_t i, double x, double y) {
+		return std::abs(perimeter[i].x() - x) < 0.01 && std::abs(perimeter[i].y() - y) < 0.01;
+	};
+	QVERIFY(at(0, -55.37, 30.85));
+	QVERIFY(at(1, 69.41, 34.85));
+	QVERIFY(at(2, 77.4, 101.01));
+
+	// The closed rectangle of the whole sheet is no perimeter.
+	perimeter = pointsOf({ { 1.0, 1.0 } });
+	QVERIFY(readGraph(graphFile(pointsOf({ { -142.03, 291.03 }, { 255.37, 291.03 }, { 255.37, -77.26 }, { -142.03, -77.26 }, { -142.03, 291.03 } })), perimeter, &problem));
+	QVERIFY(perimeter.empty());
+	// Five points which are no such rectangle are one.
+	QVERIFY(readGraph(graphFile(pointsOf({ { 0.0, 0.0 }, { 20.0, 0.0 }, { 25.0, 10.0 }, { 10.0, 18.0 }, { 0.0, 10.0 } })), perimeter, &problem));
+	QCOMPARE(perimeter.size(), std::size_t(5));
+	QVERIFY(at(0, 0.0, 10.0));
+	// A file without points has none.
+	QVERIFY(readGraph(graphFile({}), perimeter, &problem));
+	QVERIFY(perimeter.empty());
+
+	// The place of the points lies behind the end of the file, or before the end of the header.
+	auto const three = pointsOf({ { 1.0, 1.0 }, { 15.0, 1.0 }, { 15.0, 9.0 } });
+	QVERIFY(!readGraph(graphFile(three, 1000), perimeter, &problem));
+	QVERIFY(perimeter.empty());
+	QVERIFY(!problem.isEmpty());
+	QVERIFY(!readGraph(graphFile(three, -40), perimeter));
+	QVERIFY(!readGraph(graphFile(three, 8), perimeter));
+	// What is no such file.
+	problem.clear();
+	QVERIFY(!readGraph(QByteArray("<?xml version=\"1.0\"?>").leftJustified(200, ' '), perimeter, &problem));
+	QVERIFY(!problem.isEmpty());
+	QVERIFY(!readGraph(graphFile(three).left(40), perimeter));
+	QVERIFY(!readGraph({}, perimeter));
+
+	// The name of the file in the string of the settings.
+	QCOMPARE(ocdRouteGraphFileName(QStringLiteral("X:\\gone\\trial.ocdGraph\tb200\tr1\te1\tc1.00")), QStringLiteral("X:\\gone\\trial.ocdGraph"));
+	QCOMPARE(ocdRouteGraphFileName(QStringLiteral("X:\\gone\\trial.ocdGraph")), QStringLiteral("X:\\gone\\trial.ocdGraph"));
+	QVERIFY(ocdRouteGraphFileName(QStringLiteral("\tb200\tr1")).isEmpty());
+	QVERIFY(ocdRouteGraphFileName({}).isEmpty());
+
+	// The file is where it is named, or under its name beside the course file.
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	auto const course_file = QDir(dir.path()).filePath(QStringLiteral("course.ocd"));
+	auto const graph_path = QDir(dir.path()).filePath(QStringLiteral("trial.ocdGraph"));
+	QVERIFY(findOcdRouteGraphFile(QStringLiteral("X:\\gone\\trial.ocdGraph"), course_file).isEmpty());
+	QVERIFY(writeFile(graph_path, graphFile(three)));
+	QCOMPARE(findOcdRouteGraphFile(graph_path, {}), graph_path);
+	QCOMPARE(QFileInfo(findOcdRouteGraphFile(QStringLiteral("X:\\gone\\trial.ocdGraph"), course_file)), QFileInfo(graph_path));
+	QCOMPARE(QFileInfo(findOcdRouteGraphFile(QStringLiteral("/gone/trial.ocdGraph"), course_file)), QFileInfo(graph_path));
+	QVERIFY(findOcdRouteGraphFile(QStringLiteral("X:\\gone\\other.ocdGraph"), course_file).isEmpty());
+	QVERIFY(findOcdRouteGraphFile({}, course_file).isEmpty());
+}
+
+
+/// An OCD course file which names a file of the graph is read with the perimeter of that file.
+void RoutePerimeterTest::importTest()
+{
+	auto const* format = FileFormats.findFormat("OCD2018");
+	QVERIFY(format);
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+
+	Map map;
+	fillMap(map, true);
+	auto* start = addSymbol<PointSymbol>(map, 701, Symbol::CourseStart);
+	auto* control = addSymbol<PointSymbol>(map, 703, Symbol::CourseControl);
+	auto* finish = addSymbol<PointSymbol>(map, 706, Symbol::CourseFinish);
+	addPoint(map, start, 2.0, 5.0);
+	addPoint(map, control, 10.0, 5.0);
+	addPoint(map, finish, 18.0, 5.0);
+	auto data = map.courseData();
+	Course course;
+	course.name = QStringLiteral("A");
+	for (auto const* code : { "S1", "31", "F1" })
+	{
+		CourseItem item;
+		auto const text = QString::fromLatin1(code);
+		item.type = text.startsWith(QLatin1Char('S')) ? CourseItem::Start
+		            : text.startsWith(QLatin1Char('F')) ? CourseItem::Finish : CourseItem::Control;
+		item.code = text;
+		course.items.push_back(item);
+	}
+	data.courses.push_back(course);
+	changeCourseData(map, data);
+	QVERIFY(map.courseData().route.isDefault());
+	// The string of the settings as a file has it, with the graph in a folder which is not there.
+	ForeignData foreign;
+	foreign.format = QStringLiteral("OCD");
+	foreign.version = 2018;
+	ForeignString settings;
+	settings.type = 1088;
+	settings.data = QByteArray("X:\\gone\\trial.ocdGraph\tb200\tr1\te1\tc1.00") + '\0';
+	foreign.strings.push_back(settings);
+	map.setForeignData(std::move(foreign));
+
+	auto const three = pointsOf({ { 1.0, 1.0 }, { 15.0, 1.0 }, { 15.0, 9.0 } });
+	struct Case
+	{
+		const char* folder;
+		QByteArray graph;  // empty: no file
+		std::size_t points;
+		bool warning;
+	};
+	std::vector<Case> const cases = {
+		{ "with", graphFile(three), 3, false },
+		{ "without", {}, 0, false },
+		{ "sheet", graphFile(pointsOf({ { 0.0, 0.0 }, { 20.0, 0.0 }, { 20.0, 10.0 }, { 0.0, 10.0 }, { 0.0, 0.0 } })), 0, false },
+		{ "broken", graphFile(three, 1000), 0, true },
+	};
+	for (auto const& c : cases)
+	{
+		QVERIFY(QDir(dir.path()).mkdir(QString::fromLatin1(c.folder)));
+		auto const folder = QDir(dir.path()).filePath(QString::fromLatin1(c.folder));
+		auto const course_file = QDir(folder).filePath(QStringLiteral("course.ocd"));
+		{
+			auto exporter = format->makeExporter(course_file, &map, nullptr);
+			QVERIFY2(exporter->doExport(), c.folder);
+		}
+		if (!c.graph.isEmpty())
+			QVERIFY(writeFile(QDir(folder).filePath(QStringLiteral("trial.ocdGraph")), c.graph));
+
+		Map loaded;
+		auto importer = format->makeImporter(course_file, &loaded, nullptr);
+		QVERIFY2(importer->doImport(), c.folder);
+		QVERIFY2(!loaded.courseData().courses.empty(), c.folder);
+		auto const& perimeter = loaded.courseData().route.perimeter;
+		QVERIFY2(perimeter.size() == c.points, c.folder);
+		auto warned = false;
+		for (auto const& warning : importer->warnings())
+			warned = warned || warning.contains(QLatin1String("trial.ocdGraph"));
+		QVERIFY2(warned == c.warning, c.folder);
+		if (c.points == 3)
+		{
+			// In the order of the file reversed.
+			QVERIFY(std::abs(perimeter[0].x() - 15.0) < 0.01 && std::abs(perimeter[0].y() - 9.0) < 0.01);
+			QVERIFY(std::abs(perimeter[2].x() - 1.0) < 0.01 && std::abs(perimeter[2].y() - 1.0) < 0.01);
+			QVERIFY(!loaded.courseData().route.isDefault());
+		}
+	}
 }
 
 
