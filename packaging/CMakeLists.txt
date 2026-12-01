@@ -445,6 +445,23 @@ if(MINGW)
 	# Grep is used (and desperately needed) to speed up objdump parsing.
 	find_program(gp_grep_cmd NAMES grep)
 endif()
+
+if(APPLE)
+	# foom: a library of Homebrew may name its neighbour by @rpath (WebP does).
+	# When the bundle is put together, such a name is looked for in the folders
+	# of the program only, so the folder of Homebrew's libraries is named here.
+	find_program(HOMEBREW_EXECUTABLE NAMES brew)
+	if(HOMEBREW_EXECUTABLE)
+		execute_process(
+		  COMMAND "${HOMEBREW_EXECUTABLE}" --prefix
+		  OUTPUT_VARIABLE homebrew_prefix
+		  OUTPUT_STRIP_TRAILING_WHITESPACE
+		)
+		if(IS_DIRECTORY "${homebrew_prefix}/lib")
+			list(APPEND MAPPER_LIB_HINTS "${homebrew_prefix}/lib")
+		endif()
+	endif()
+endif()
 	
 
 # Install all plugins
