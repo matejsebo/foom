@@ -31,7 +31,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
-#include <QPoint>
+#include <QRgb>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QString>
@@ -52,7 +52,6 @@
 #include "core/symbols/text_symbol.h"
 #include "fileformats/xml_file_format.h"
 #include "fileformats/file_import_export.h"
-#include "image-difference.h"
 
 using namespace OpenOrienteering;
 
@@ -84,6 +83,25 @@ struct RunResult
 		return lines;
 	}
 };
+
+/// The largest difference of a colour channel between two pictures of one size and format.
+int largestDifference(const QImage& lhs, const QImage& rhs)
+{
+	auto largest = 0;
+	for (auto y = 0; y < lhs.height(); ++y)
+	{
+		for (auto x = 0; x < lhs.width(); ++x)
+		{
+			auto const a = lhs.pixel(x, y);
+			auto const b = rhs.pixel(x, y);
+			largest = qMax(largest, qAbs(qRed(a) - qRed(b)));
+			largest = qMax(largest, qAbs(qGreen(a) - qGreen(b)));
+			largest = qMax(largest, qAbs(qBlue(a) - qBlue(b)));
+			largest = qMax(largest, qAbs(qAlpha(a) - qAlpha(b)));
+		}
+	}
+	return largest;
+}
 
 }  // namespace
 
@@ -145,7 +163,11 @@ private slots:
 		auto const reference_path = testData(QStringLiteral("jobs/issue-1024-clipping-300dpi.png"));
 		QVERIFY2(expected_image.load(reference_path), qPrintable(reference_path));
 		image = image.convertToFormat(expected_image.format());
-		QCOMPARE(fuzzyDifference(image, expected_image), QPoint(-1, -1));
+		QCOMPARE(image.size(), expected_image.size());
+		// The edges are antialiased, and the last digits of how much of a pixel
+		// an edge covers differ between builds: by 1 of 255 in some pixels of an
+		// edge and by 3 in one, between a build for arm64 and one for x86-64.
+		QVERIFY2(largestDifference(image, expected_image) <= 3, QByteArray::number(largestDifference(image, expected_image)).constData());
 	}
 	
 	
