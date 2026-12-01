@@ -430,6 +430,8 @@ private:
 	int ocd_registration_number = 0;
 	int ocd_registration_place = 0;
 	QString ocd_registration_name;
+	/// foom: whether that colour overprints, as the file said (0 or 1), or -1 for a map which never was such a file
+	int ocd_registration_overprint = -1;
 	
 	/// foom: sets the numbers of the colours, see the design notes, "The colour table written to OCD files"
 	void prepareColourNumbers();

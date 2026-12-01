@@ -254,18 +254,19 @@ private slots:
 			}
 			addLine(map, 104, Map::getRegistrationColor());
 		};
-		auto const registration_string = [](int number) -> QByteArray {
+		auto const registration_string = [](int number, char overprint) -> QByteArray {
 			return QByteArray("All printing colors\tn") + QByteArray::number(number)
-			       + QByteArray("\tc100\tm100\ty100\tk100\to0\tt100\tsInk one\tp100\tsInk two\tp100") + '\0';
+			       + QByteArray("\tc100\tm100\ty100\tk100\to") + overprint
+			       + QByteArray("\tt100\tsInk one\tp100\tsInk two\tp100") + '\0';
 		};
-		auto const keep = [&registration_string](Map& map, int number, quint32 place) {
+		auto const keep = [&registration_string](Map& map, int number, quint32 place, char overprint = '0') {
 			ForeignData foreign;
 			foreign.format = QStringLiteral("OCD");
 			foreign.version = 2018;
 			ForeignString string;
 			string.type = 9;
 			string.object_index = place;
-			string.data = registration_string(number);
+			string.data = registration_string(number, overprint);
 			foreign.strings.push_back(string);
 			map.setForeignData(std::move(foreign));
 		};
@@ -278,6 +279,8 @@ private slots:
 		QVERIFY(!bytes.isEmpty());
 		QCOMPARE(namesAnd(bytes, 'n'), QStringList({ QStringLiteral("Alder n54"), QStringLiteral("Birch n55"),
 		                                             QStringLiteral("All printing colors n1"), QStringLiteral("Thorn n9") }));
+		// It overprints as the file said, here not.
+		QCOMPARE(namesAnd(bytes, 'o').value(2), QStringLiteral("All printing colors o0"));
 		Map loaded;
 		QVERIFY(readOcd(bytes, loaded));
 		QVERIFY(colorOf(loaded, 104) == Map::getRegistrationColor());
@@ -295,13 +298,23 @@ private slots:
 		}
 		QCOMPARE(kept, 1);
 		QCOMPARE(namesAnd(writeOcd(loaded), 'n'), namesAnd(bytes, 'n'));
+		QCOMPARE(namesAnd(writeOcd(loaded), 'o'), namesAnd(bytes, 'o'));
 
-		// A map which never was such a file: the colour stands first, with the lowest number which is free.
+		// A file which had it overprinting.
+		Map over;
+		fill(over);
+		keep(over, 1, 2, '1');
+		QCOMPARE(namesAnd(writeOcd(over), 'o').value(2), QStringLiteral("All printing colors o1"));
+
+		// A map which never was such a file: the colour stands first, with the lowest number which is free,
+		// and overprints.
 		Map fresh;
 		fill(fresh);
-		auto const fresh_table = namesAnd(writeOcd(fresh), 'n');
+		auto const fresh_bytes = writeOcd(fresh);
+		auto const fresh_table = namesAnd(fresh_bytes, 'n');
 		QCOMPARE(fresh_table.size(), 4);
 		QVERIFY2(fresh_table[0].endsWith(QLatin1String(" n0")), qPrintable(fresh_table[0]));
+		QVERIFY2(namesAnd(fresh_bytes, 'o').value(0).endsWith(QLatin1String(" o1")), qPrintable(namesAnd(fresh_bytes, 'o').value(0)));
 		QCOMPARE(fresh_table.mid(1), QStringList({ QStringLiteral("Alder n54"), QStringLiteral("Birch n55"), QStringLiteral("Thorn n9") }));
 
 		// A kept number which a colour of the map has: the lowest number which is free.

@@ -1067,6 +1067,12 @@ void OcdFileExport::exportSetup()
 		registration_color.setCmyk(all_cmyk);
 		if (!ocd_registration_name.isEmpty())
 			registration_color.setName(ocd_registration_name);
+		if (ocd_registration_overprint >= 0)
+		{
+			// foom: as the file said; without that, a mix of spot colours overprints.
+			registration_color.setKnockout(ocd_registration_overprint == 0);
+			registration_color.setPlainOverprint(ocd_registration_overprint != 0);
+		}
 		addParameterString(9, stringForColor(ocd_registration_number, registration_color));
 		registration_written = true;
 	};
@@ -1102,6 +1108,7 @@ void OcdFileExport::prepareColourNumbers()
 	ocd_registration_number = 0;
 	ocd_registration_place = 0;
 	ocd_registration_name.clear();
+	ocd_registration_overprint = -1;
 	// The table of version 8 is counted. So is that of a map none of whose colours came from a file.
 	auto from_file = false;
 	for (int i = 0; i < num_colors; ++i)
@@ -1140,6 +1147,8 @@ void OcdFileExport::prepareColourNumbers()
 					auto const number = fields[f].startsWith(QLatin1Char('n')) ? fields[f].mid(1).toInt(&ok) : -1;
 					if (ok && number >= 0 && number <= highest_number)
 						kept_number = number;
+					if (fields[f] == QLatin1String("o0") || fields[f] == QLatin1String("o1"))
+						ocd_registration_overprint = fields[f] == QLatin1String("o1") ? 1 : 0;
 				}
 				break;
 			}
