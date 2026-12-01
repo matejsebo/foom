@@ -153,7 +153,7 @@ private slots:
 		std::vector<SymbolGroup> const tree = {
 			group("Land", -1, true, { QStringLiteral("101"), QStringLiteral("102") }),   // 0
 			group("Water", -1, false, { QStringLiteral("301") }),                         // 1
-			group("Sub", 0, false, { QStringLiteral("101") }),                            // 2
+			group("Sub", 0, true, { QStringLiteral("101") }),                             // 2: open, with nothing below it
 			group("Second sub", 0, true, {}),                                             // 3
 			group("Deep", 3, false, { QStringLiteral("101"), QStringLiteral("301") }),    // 4
 			group("Rock", -1, false, {}),                                                 // 5
@@ -164,7 +164,7 @@ private slots:
 		for (auto const& string : strings)
 			written.push_back(formatOcdSymbolGroup(string));
 		QCOMPARE(written, QStringList({
-			QStringLiteral("All symbols\tg-1\te1\tf1\tl1\ti0"),
+			QStringLiteral("All symbols\tg-1\te0\tf1\tl1\ti0"),
 			QStringLiteral("Land\tg1\te1\tf1\tl0\ti1"),
 			QStringLiteral("Sub\tg2\te0\tf1\tl0\ti2"),
 			QStringLiteral("Second sub\tg3\te1\tf0\tl1\ti2"),
@@ -176,6 +176,11 @@ private slots:
 		QCOMPARE(ids.value(QStringLiteral("102")), std::vector<int>({ 1 }));
 		QCOMPARE(ids.value(QStringLiteral("301")), std::vector<int>({ 4, 5 }));
 		QCOMPARE(ids.size(), 3);
+
+		// The root is written closed, as a file has it which was never looked into, and so is
+		// a group without groups below it, whatever the map says of it.
+		QVERIFY(!strings[0].expanded);
+		QVERIFY(!strings[2].expanded);
 
 		// And back: the same groups, in the order of the strings.
 		QHash<int, QStringList> numbers;
@@ -258,9 +263,9 @@ private slots:
 			}
 		}
 		QCOMPARE(strings, QStringList({
-			QStringLiteral("All symbols\tg-1\te1\tf1\tl1\ti0"),
+			QStringLiteral("All symbols\tg-1\te0\tf1\tl1\ti0"),
 			QStringLiteral("Land\tg1\te1\tf1\tl0\ti1"),
-			QStringLiteral("Sub\tg2\te1\tf1\tl1\ti2"),
+			QStringLiteral("Sub\tg2\te0\tf1\tl1\ti2"),
 			QStringLiteral("Water\tg3\te0\tf0\tl0\ti1"),
 		}));
 
@@ -337,7 +342,7 @@ private slots:
 		QVERIFY(read(second.data(), again));
 		QCOMPARE(int(again.symbolTree().size()), 3);
 		QCOMPARE(again.symbolTree()[1].parent, 0);
-		QCOMPARE(second.data().count("\tg2\te1\tf1\tl1\ti2"), 1);
+		QCOMPARE(second.data().count("\tg2\te0\tf1\tl1\ti2"), 1);
 
 		// A map without a tree writes no string of the tree, and reads as a map without one.
 		map.setSymbolTree({});

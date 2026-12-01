@@ -19,6 +19,7 @@
 
 #include "ocd_symbol_tree.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 
@@ -116,7 +117,7 @@ std::vector<OcdSymbolGroup> symbolTreeToOcd(const std::vector<SymbolGroup>& tree
 	OcdSymbolGroup root;
 	root.name = QStringLiteral("All symbols");
 	root.id = -1;
-	root.expanded = true;
+	root.expanded = false;  // as in a file whose tree was never opened
 	root.first = true;
 	root.last = true;
 	root.depth = 0;
@@ -138,7 +139,10 @@ std::vector<OcdSymbolGroup> symbolTreeToOcd(const std::vector<SymbolGroup>& tree
 			OcdSymbolGroup string;
 			string.name = group.name;
 			string.id = next_id++;
-			string.expanded = group.expanded;
+			// Only a group with groups below it is open or closed.
+			string.expanded = group.expanded && std::any_of(tree.begin(), tree.end(), [&](const SymbolGroup& other) {
+				return other.parent == int(children[k]) && &other != &group;
+			});
 			string.first = k == 0;
 			string.last = depth > 1 && k + 1 == children.size();
 			string.depth = depth;

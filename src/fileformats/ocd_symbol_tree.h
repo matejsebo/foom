@@ -77,7 +77,8 @@ std::vector<SymbolGroup> symbolTreeFromOcd(const std::vector<OcdSymbolGroup>& st
 
 /**
  * Makes the strings for the tree of a map: the root first, then the groups
- * with the groups below each behind it, with ids from 1 in that order. An
+ * with the groups below each behind it, with ids from 1 in that order. The
+ * root is closed, and so is every group which has no group below it. An
  * empty tree gives no string at all. When ids_by_number is given, it gets
  * for every symbol number the ids of the groups which list it.
  */
