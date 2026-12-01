@@ -425,8 +425,21 @@ if(Mapper_PACKAGE_ASSISTANT)
 		  DESTINATION "${MAPPER_RUNTIME_DESTINATION}"
 		  RENAME assistant.exe)
 	elseif(APPLE)
+		# foom: Homebrew has a shell script of this name, which starts the
+		# program in the bundle of the help viewer.
+		set(assistant_program "${Qt5Help_ASSISTANT_EXECUTABLE}")
+		get_filename_component(assistant_bin_dir "${assistant_program}" REALPATH)
+		get_filename_component(assistant_bin_dir "${assistant_bin_dir}" DIRECTORY)
+		foreach(candidate
+		  "${assistant_bin_dir}/Assistant.app/Contents/MacOS/Assistant"
+		  "${assistant_bin_dir}/../libexec/Assistant.app/Contents/MacOS/Assistant")
+			if(EXISTS "${candidate}")
+				get_filename_component(assistant_program "${candidate}" REALPATH)
+				break()
+			endif()
+		endforeach()
 		install(
-		  PROGRAMS ${Qt5Help_ASSISTANT_EXECUTABLE}
+		  PROGRAMS ${assistant_program}
 		  DESTINATION "${MAPPER_RUNTIME_DESTINATION}${MAPPER_MACOS_SUBDIR}")
 	else()
 		install(
