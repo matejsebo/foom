@@ -1,0 +1,56 @@
+#
+#    Copyright 2026 Matej Šebo
+#
+#    This file is part of FOOM.
+#
+#    FOOM is free software: you can redistribute it and/or modify
+#    it under the terms of the GNU General Public License as published by
+#    the Free Software Foundation, either version 3 of the License, or
+#    (at your option) any later version.
+#
+#    FOOM is distributed in the hope that it will be useful,
+#    but WITHOUT ANY WARRANTY; without even the implied warranty of
+#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#    GNU General Public License for more details.
+#
+#    You should have received a copy of the GNU General Public License
+#    along with FOOM.  If not, see <http://www.gnu.org/licenses/>.
+
+
+# Putting the libraries into the bundle gives them new names in the files which
+# use them, and they are stripped. Both make the signatures void which the
+# linker gave, and a program or library with a void signature is not started on
+# Apple silicon. Each gets its signature anew, of the same kind (ad hoc, which
+# names no developer): the libraries, the programs beside the main one, and the
+# bundle last, which signs the main program and seals the other files.
+
+set(runtime_destination "/@MAPPER_RUNTIME_DESTINATION@")
+if(runtime_destination STREQUAL "/.")
+	set(runtime_destination "")
+endif()
+set(bundle "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}${runtime_destination}/FOOM.app")
+
+file(GLOB_RECURSE libraries LIST_DIRECTORIES false
+  "${bundle}/Contents/Frameworks/*.dylib"
+  "${bundle}/Contents/PlugIns/*.dylib")
+file(GLOB framework_libraries LIST_DIRECTORIES false
+  "${bundle}/Contents/Frameworks/*.framework/Versions/*/*")
+file(GLOB programs LIST_DIRECTORIES false
+  "${bundle}/Contents/MacOS/*")
+list(REMOVE_ITEM programs "${bundle}/Contents/MacOS/FOOM")
+
+message(STATUS "Signing ${bundle}")
+foreach(item ${libraries} ${framework_libraries} ${programs} "${bundle}")
+	if(IS_SYMLINK "${item}")
+		continue()
+	endif()
+	execute_process(
+	  COMMAND codesign --force --sign - "${item}"
+	  RESULT_VARIABLE codesign_result
+	  OUTPUT_QUIET
+	  ERROR_VARIABLE codesign_error
+	)
+	if(NOT codesign_result EQUAL 0)
+		message(FATAL_ERROR "Signing ${item}: ${codesign_error}")
+	endif()
+endforeach()

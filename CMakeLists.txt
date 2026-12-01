@@ -337,6 +337,9 @@ endif()
 
 add_subdirectory("doc/api")
 add_subdirectory("packaging/src")
+if(APPLE)
+	add_subdirectory("packaging/macos")  # foom: last, it signs the bundle when all is in it
+endif()
 
 # Auxiliary targets
 
