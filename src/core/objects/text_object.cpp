@@ -24,6 +24,7 @@
 #include <cmath>  // foom
 #include <cstddef>  // foom
 #include <limits>  // foom
+#include <utility>  // foom
 
 #include <QtMath>
 #include <QChar>
@@ -420,6 +421,40 @@ int TextObject::calcPathTextPositionAt(const MapCoordF& coord, bool find_line_on
 			nearest = i;
 	}
 	return int(nearest);
+}
+
+// foom
+QPolygonF TextObject::calcPathTextRange(int begin, int end) const
+{
+	// the design notes, "Text on a path".
+	QPolygonF range;
+	if (!followsPath() || coords.size() < 2)
+		return range;
+	if (begin > end)
+		std::swap(begin, end);
+	auto const layout = static_cast<const TextSymbol*>(symbol)->layoutPathText(this);
+	if (begin < 0 || end >= int(layout.caret_offsets.size()))
+		return range;
+	PathObject anchor_path(nullptr, coords);
+	anchor_path.updatePathCoords();
+	if (anchor_path.parts().empty() || anchor_path.parts().front().path_coords.size() < 2)
+		return range;
+	auto const& part = anchor_path.parts().front();
+	QPolygonF tops;
+	for (int index = begin; index <= end; ++index)
+	{
+		auto const split = SplitPathCoord::at(PathCoord::length_type(layout.caret_offsets[std::size_t(index)]), SplitPathCoord::begin(part.path_coords));
+		auto tangent = split.tangentVector();
+		auto const tangent_length = std::hypot(tangent.x(), tangent.y());
+		if (!(tangent_length > 0))
+			return {};
+		// The letters stand on the side to the left of the path's direction.
+		QPointF const up(tangent.y() / tangent_length, -tangent.x() / tangent_length);
+		range.push_back(split.pos + up * layout.box_bottom);
+		tops.push_front(split.pos + up * layout.box_top);
+	}
+	range += tops;
+	return range;
 }
 
 // FIXME actually this is two functions, selected by parameter find_line_only; make two functions or return TextObjectLineInfo reference

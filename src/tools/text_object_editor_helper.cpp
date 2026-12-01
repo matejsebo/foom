@@ -43,6 +43,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QRgb>
 #include <QStyle>
@@ -73,6 +74,30 @@
 
 
 namespace OpenOrienteering {
+
+namespace {
+
+/// foom: True for a text whose letters stand along its anchor path.
+bool standsOnPath(const TextObject* text_object)
+{
+	return text_object->followsPath() && text_object->getRawCoordinateVector().size() >= 2;
+}
+
+/// foom: The bar of the text cursor of such a text, across the path at its place in the text.
+QPolygonF pathCursorBar(const TextObject* text_object, int position)
+{
+	auto const stroke = text_object->calcPathTextRange(position, position);
+	if (stroke.size() != 2)
+		return {};
+	// As wide as the cursor of a straight text.
+	QPointF const across = stroke[1] - stroke[0];
+	QPointF const half_width(-across.y() * 0.045, across.x() * 0.045);
+	return QPolygonF({ stroke[0] - half_width, stroke[0] + half_width, stroke[1] + half_width, stroke[1] - half_width });
+}
+
+}  // namespace
+
+
 
 // ### TextObjectEditorHelper::BatchEdit ###
 
@@ -876,6 +901,22 @@ void TextObjectEditorHelper::draw(QPainter* painter, MapWidget* widget)
 	
 	painter->setPen(Qt::NoPen);
 	painter->setBrush(QBrush(qRgb(0, 0, 255)));
+	if (standsOnPath(text_object))
+	{
+		// foom: the selection and the cursor are where the letters are, along the path
+		// (the design notes, "Text on a path").
+		const auto first = qMin(anchor_position, cursor_position);
+		const auto last  = qMax(anchor_position, cursor_position) + preedit_string.length();
+		if (first != last)
+		{
+			painter->setOpacity(isPreediting() ? 0.3 : 0.55);
+			painter->drawPolygon(text_object->calcPathTextRange(first, last));
+		}
+		painter->setOpacity(0.55);
+		painter->drawPolygon(pathCursorBar(text_object, cursor_position + preedit_cursor));
+		return;
+	}
+	
 	painter->setTransform(text_object->calcTextToMapTransform(), true);
 	
 	auto drawRect = [painter](const QRectF& selection_rect) { 
@@ -900,6 +941,17 @@ void TextObjectEditorHelper::draw(QPainter* painter, MapWidget* widget)
 
 void TextObjectEditorHelper::includeDirtyRect(QRectF& rect) const
 {
+	if (standsOnPath(text_object))  // foom
+	{
+		const auto first = qMin(anchor_position, cursor_position);
+		const auto last  = qMax(anchor_position, cursor_position) + preedit_string.length();
+		for (const auto& point : text_object->calcPathTextRange(first, last))
+			rectIncludeSafe(rect, point);
+		for (const auto& point : pathCursorBar(text_object, cursor_position + preedit_cursor))
+			rectIncludeSafe(rect, point);
+		return;
+	}
+	
 	const auto transform = text_object->calcTextToMapTransform();
 	const auto begin = qMin(anchor_position, cursor_position);
 	const auto end   = qMax(anchor_position, cursor_position) + preedit_string.length();
@@ -939,6 +991,9 @@ void TextObjectEditorHelper::updateDragging(const MapCoordF& map_coord)
 QRectF TextObjectEditorHelper::cursorRectangle() const
 {
 	const auto cursor_pos = cursor_position + preedit_cursor;
+	if (standsOnPath(text_object))  // foom
+		return editor->getMainWidget()->mapToViewport(pathCursorBar(text_object, cursor_pos).boundingRect());
+	
 	QRectF rect;
 	foreachLineRect(cursor_pos, cursor_pos, [&rect](const QRectF& selection_rect) {
 		rect = selection_rect;

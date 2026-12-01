@@ -27,6 +27,7 @@
 #include <QtGlobal>
 #include <QFontMetricsF>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 #include <QTransform>
@@ -302,6 +303,16 @@ public:
 	 * for find_line_only, and -1 where no letter stands.
 	 */
 	int calcPathTextPositionAt(const MapCoordF& coord, bool find_line_only) const;
+	
+	/**
+	 * foom: For a text which follows its anchor path, the area of the letters
+	 * between two places of the text cursor, in map coordinates: the points
+	 * at the bottom of the letters from the first place to the second, then
+	 * those at their top back to the first. For two equal places these are
+	 * the two ends of the cursor's stroke across the path. Empty where the
+	 * text has no such places.
+	 */
+	QPolygonF calcPathTextRange(int begin, int end) const;
 	
 	/** Return the index of the character or the line number corresponding to a particular text coordinate.
 	 *  Returns -1 if the coordinate is not at a text position.

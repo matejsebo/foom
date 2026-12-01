@@ -41,6 +41,8 @@
 #include <QObject>
 #include <QPainter>
 #include <QPoint>
+#include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QSettings>
 #include <QSlider>
@@ -69,6 +71,7 @@
 #include "core/symbols/area_symbol.h"
 #include "core/symbols/combined_symbol.h"
 #include "core/symbols/line_symbol.h"
+#include "core/symbols/path_text_layout.h"
 #include "core/symbols/point_symbol.h"
 #include "core/symbols/symbol.h"
 #include "core/symbols/text_symbol.h"
@@ -597,6 +600,65 @@ private slots:
 			QVERIFY(helper.toolBar());
 			auto const actions = helper.toolBar()->actions();
 			QVERIFY(std::any_of(actions.begin(), actions.end(), [](const QAction* a) { return a->objectName() == QLatin1String("insert-glyph"); }));
+		}
+	}
+
+	// The cursor of a text which is typed along a curve is drawn at its
+	// place between the letters, not where a straight text would have it.
+	void lineTextCursor()
+	{
+		BasicMap m;
+		auto* symbol = new TextSymbol();
+		symbol->setColor(m.black);
+		symbol->setFontFamily(QStringLiteral("Arial"));
+		symbol->setFontSize(qRound(12.0 / 72.0 * 25.4 * 1000.0));
+		symbol->setFollowsPath(true);
+		symbol->setNumberComponent(0, 804);
+		m.map->addSymbol(symbol, m.map->getNumSymbols());
+		auto curve_start = MapCoord(0.0, 40.0);
+		curve_start.setCurveStart(true);
+		auto* text = new TextObject(symbol);
+		text->setText(QStringLiteral("Path text"));
+		text->setAnchorPath({ curve_start, MapCoord(20.0, 20.0), MapCoord(40.0, 20.0), MapCoord(60.0, 40.0) });
+		m.map->addObject(text);
+		Editor e(m.map);
+		text->update();
+		{
+			TextObjectEditorHelper helper(text, e.editor);
+			auto const area = QRectF(-10.0, 0.0, 90.0, 60.0);
+			auto const scale = 20.0;  // pixels per mm
+			auto const draw = [&]() {
+				QImage image(qRound(area.width() * scale), qRound(area.height() * scale), QImage::Format_ARGB32_Premultiplied);
+				image.fill(QColor(Qt::white));
+				QPainter painter(&image);
+				painter.scale(scale, scale);
+				painter.translate(-area.topLeft());
+				helper.draw(&painter, e.map_widget);
+				return image;
+			};
+			auto const blueAt = [&](const QImage& image, const QPointF& place) {
+				auto const pixel = image.pixelColor(qRound((place.x() - area.left()) * scale), qRound((place.y() - area.top()) * scale));
+				return pixel.blue() > pixel.red() + 40;
+			};
+			for (int index : { 3, 7 })
+			{
+				helper.setTextSelection(index, index);
+				QCOMPARE(helper.cursorPosition(), index);
+				auto const stroke = text->calcPathTextRange(index, index);
+				QCOMPARE(stroke.size(), 2);
+				QPointF const middle = (stroke[0] + stroke[1]) / 2;
+				QVERIFY2(blueAt(draw(), middle), qPrintable(QString::number(index)));
+				QRectF dirty;
+				helper.includeDirtyRect(dirty);
+				QVERIFY2(dirty.adjusted(-0.01, -0.01, 0.01, 0.01).contains(middle), qPrintable(QString::number(index)));
+			}
+			// A selection covers its letters along the path.
+			helper.setTextSelection(2, 5);
+			auto const layout = symbol->layoutPathText(text);
+			QPointF tangent = layout.glyph_centres[4] - layout.glyph_centres[2];
+			tangent /= std::hypot(tangent.x(), tangent.y());
+			QPointF const on_letter = layout.glyph_centres[3] + QPointF(tangent.y(), -tangent.x()) * (0.5 * (layout.box_bottom + layout.box_top));
+			QVERIFY(blueAt(draw(), on_letter));
 		}
 	}
 

@@ -36,6 +36,7 @@
 #include <QPainter>
 #include <QPoint>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -76,6 +77,7 @@ private slots:
 	void initTestCase();
 	void layoutTest();
 	void clickTest();
+	void cursorTest();
 	void heightTest();
 	void renderTest();
 	void xmlRoundTripTest();
@@ -241,6 +243,75 @@ void PathTextTest::clickTest()
 	plain->update();
 	QVERIFY(plain->isPointOnObject(MapCoordF(5.0, 79.0), 0.25, false, false) == Symbol::Text);
 	QCOMPARE(plain->calcTextPositionAt(MapCoordF(5.0, 60.0), true), -1);
+}
+
+void PathTextTest::cursorTest()
+{
+	// The cursor of a text along a curve stands across the path between two
+	// letters, and a range of the text covers the letters it holds.
+	Map map;
+	auto* black = new MapColor(QStringLiteral("Black"), 0);
+	map.addColor(black, 0);
+	auto* symbol = makeSymbol(map, black, true, 0);
+	auto const text = QStringLiteral("Path text 123");
+	auto curve_start = MapCoord(0.0, 40.0);
+	curve_start.setCurveStart(true);
+	MapCoordVector const curve = { curve_start, MapCoord(20.0, 20.0), MapCoord(40.0, 20.0), MapCoord(60.0, 40.0) };
+	auto* curved = makePathText(map, symbol, text, curve);
+	curved->update();
+	auto const layout = symbol->layoutPathText(curved);
+	auto const& centres = layout.glyph_centres;
+	auto const n = int(text.size());
+	QCOMPARE(int(centres.size()), n);
+	auto const height = layout.box_top - layout.box_bottom;
+	QVERIFY(height > 1.0);
+
+	for (int i = 0; i <= n; ++i)
+	{
+		auto const stroke = curved->calcPathTextRange(i, i);
+		QCOMPARE(stroke.size(), 2);
+		QPointF const across = stroke[1] - stroke[0];
+		QVERIFY2(std::abs(std::hypot(across.x(), across.y()) - height) < 1e-6, qPrintable(QString::number(i)));
+		if (i == 0 || i == n)
+			continue;
+		// It crosses the path between the letter before it and the letter after it.
+		QPointF const on_path = stroke[0] - across * (layout.box_bottom / height);
+		QPointF const step = centres[std::size_t(i)] - centres[std::size_t(i) - 1];
+		auto const gap = std::hypot(step.x(), step.y());
+		QPointF const from_before = on_path - centres[std::size_t(i) - 1];
+		QPointF const to_after = centres[std::size_t(i)] - on_path;
+		QVERIFY2(std::hypot(from_before.x(), from_before.y()) < gap, qPrintable(QString::number(i)));
+		QVERIFY2(std::hypot(to_after.x(), to_after.y()) < gap, qPrintable(QString::number(i)));
+		QVERIFY2(std::abs(across.x() * step.x() + across.y() * step.y()) < 0.2 * height * gap, qPrintable(QString::number(i)));
+		// A click on it is a click at that place of the text.
+		QCOMPARE(curved->calcTextPositionAt(MapCoordF((stroke[0] + stroke[1]) / 2), false), i);
+	}
+
+	// The letters of a range lie in its area, the others do not.
+	auto const range = curved->calcPathTextRange(2, 5);
+	QCOMPARE(range.size(), 8);
+	auto const inRange = [&](std::size_t letter) {
+		QPointF tangent = centres[letter + 1] - centres[letter - 1];
+		tangent /= std::hypot(tangent.x(), tangent.y());
+		QPointF const up(tangent.y(), -tangent.x());
+		return range.containsPoint(centres[letter] + up * (0.5 * (layout.box_bottom + layout.box_top)), Qt::OddEvenFill);
+	};
+	for (std::size_t letter : { 2u, 3u, 4u })
+		QVERIFY2(inRange(letter), qPrintable(QString::number(letter)));
+	for (std::size_t letter : { 1u, 6u, 9u })
+		QVERIFY2(!inRange(letter), qPrintable(QString::number(letter)));
+	QCOMPARE(curved->calcPathTextRange(5, 2).size(), 8);
+
+	// Outside of the text there is no place, and none in a text which follows no path.
+	QVERIFY(curved->calcPathTextRange(-1, 2).isEmpty());
+	QVERIFY(curved->calcPathTextRange(n + 1, n + 1).isEmpty());
+	auto* plain_symbol = makeSymbol(map, black, false, 0);
+	auto* plain = new TextObject(plain_symbol);
+	plain->setAnchorPosition(MapCoordF(0.0, 80.0));
+	plain->setText(text);
+	map.addObject(plain);
+	plain->update();
+	QVERIFY(plain->calcPathTextRange(1, 1).isEmpty());
 }
 
 void PathTextTest::heightTest()
