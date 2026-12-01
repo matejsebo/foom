@@ -82,6 +82,7 @@
 #include "core/open_backup.h"  // foom
 #include "core/map_color.h"
 #include "core/map_coord.h"
+#include "core/map_import_policy.h"
 #include "core/map_printer.h"
 #include "core/print_output.h"
 #include "core/raster_export.h"  // foom
@@ -249,6 +250,41 @@ StepResult failure(const QString& message)
 QString counted(int n, const char* one, const char* several)
 {
 	return QString::number(n) + QLatin1Char(' ') + QLatin1String(n == 1 ? one : several);
+}
+
+
+/// The members "symbols" and "colours" of the step "import"; the design notes, "Map import policies".
+/// Fails the job where they cannot be: with a rule table or the options of geodata, with a value
+/// which is none of theirs, or with a place for the colours where not every colour comes.
+MapImportPolicy mapImportPolicy(const Params& p)
+{
+	MapImportPolicy policy;
+	auto const symbols = p.requireString("symbols");
+	if (symbols == QLatin1String("none"))
+		policy.symbols = MapImportPolicy::NoSymbols;
+	else if (symbols == QLatin1String("absent"))
+		policy.symbols = MapImportPolicy::AbsentSymbols;
+	else if (symbols == QLatin1String("renumber"))
+		policy.symbols = MapImportPolicy::RenumberClashes;
+	else if (symbols == QLatin1String("all"))
+		policy.symbols = MapImportPolicy::AllSymbols;
+	else
+		p.fail(QLatin1String("\"symbols\" must be \"none\", \"absent\", \"renumber\" or \"all\""));
+	if (p.has("colours"))
+	{
+		auto const colours = p.requireString("colours");
+		if (policy.symbols != MapImportPolicy::AllSymbols)
+			p.fail(QLatin1String("\"colours\" needs \"symbols\" \"all\": only then every colour of the file comes"));
+		if (colours != QLatin1String("top") && colours != QLatin1String("bottom"))
+			p.fail(QLatin1String("\"colours\" must be \"top\" or \"bottom\""));
+		policy.colours_above = colours == QLatin1String("top");
+	}
+	for (auto const* other : { "crt", "layer", "clip" })
+	{
+		if (p.has(other))
+			p.fail(QLatin1String("\"symbols\" is for a map file and cannot stand with \"") + QLatin1String(other) + QLatin1String("\""));
+	}
+	return policy;
 }
 
 
@@ -1366,8 +1402,12 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("import"))
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "path", "crt", "layer", "clip" });
+		p.checkKnown({ "path", "crt", "layer", "clip", "symbols", "colours" });  // foom: symbols, colours
 		p.requireString("path");
+		if (p.has("symbols"))
+			mapImportPolicy(p);
+		else if (p.has("colours"))
+			p.fail(QLatin1String("\"colours\" needs \"symbols\" \"all\": only then every colour of the file comes"));
 		if (p.value("crt") != QJsonValue(false))  // foom: false, the default symbols
 			p.optionalString("crt");
 		parseImportLayers(p);
@@ -1902,6 +1942,21 @@ StepResult StepRunner::import(const Step& step)
 		std::move(rules).apply(imported, *map, {});
 	}
 	
+	if (p.has("symbols"))
+	{
+		// foom: the symbols and colours of a map file by one of the four ways; the design notes, "Map import policies".
+		auto const merged = importMapWithPolicy(*map, imported, mapImportPolicy(p));
+		if (!merged.ok)
+			return failure(merged.error);
+		for (auto const& warning : merged.warnings)
+			appendWarning(result, warning);
+		result.details.insert(QLatin1String("objects"), merged.objects);
+		result.details.insert(QLatin1String("objects_dropped"), merged.objects_dropped);
+		result.details.insert(QLatin1String("symbols_added"), merged.symbols_added);
+		result.details.insert(QLatin1String("symbols_renumbered"), merged.symbols_renumbered);
+		return result;
+	}
+
 	if (imported.getNumSymbols() > 0
 	    && imported.getScaleDenominator() != map->getScaleDenominator())
 	{

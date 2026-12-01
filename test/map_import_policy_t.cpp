@@ -23,19 +23,30 @@
 
 #include <QtGlobal>
 #include <QtTest>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
+#include <QFile>
+#include <QFileInfo>
+#include <QIODevice>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLatin1String>
 #include <QObject>
 #include <QPointF>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QRadioButton>
 #include <QRectF>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #include "global.h"
 #include "core/georeferencing.h"
@@ -49,6 +60,8 @@
 #include "core/symbols/area_symbol.h"
 #include "core/symbols/line_symbol.h"
 #include "core/symbols/symbol.h"
+#include "fileformats/file_import_export.h"
+#include "fileformats/xml_file_format.h"
 #include "gui/map/map_import_dialog.h"
 #include "undo/undo_manager.h"
 
@@ -187,6 +200,114 @@ private slots:
 		QCoreApplication::setOrganizationName(QStringLiteral("OpenOrienteering.org"));
 		QCoreApplication::setApplicationName(QString::fromLatin1(metaObject()->className()));
 		doStaticInitializations();
+	}
+
+	/// The step "import" of the runner with "symbols" and "colours": the same four ways.
+	void runnerStepTest()
+	{
+		QTemporaryDir dir;
+		QVERIFY(dir.isValid());
+		auto const file = [&dir](const char* name) { return QDir(dir.path()).filePath(QString::fromLatin1(name)); };
+		auto const save = [](const Map& map, const QString& path) {
+			XMLFileFormat format;
+			auto exporter = format.makeExporter(path, &map, nullptr);
+			return exporter && exporter->doExport();
+		};
+		{
+			Map target, imported;
+			setupTarget(target);
+			setupImported(imported);
+			QVERIFY(save(target, file("target.foom")));
+			QVERIFY(save(imported, file("imported.foom")));
+		}
+		// The exit code of the job; the map which it saved is read into "result", the runner's output into "output".
+		QByteArray output;
+		auto const run = [&file, &output](const char* name, QJsonObject import, Map* result) {
+			import.insert(QStringLiteral("step"), QStringLiteral("import"));
+			import.insert(QStringLiteral("path"), file("imported.foom"));
+			QJsonArray const steps {
+			    QJsonObject{ { QStringLiteral("step"), QStringLiteral("open") }, { QStringLiteral("path"), file("target.foom") } },
+			    import,
+			    QJsonObject{ { QStringLiteral("step"), QStringLiteral("save-as") }, { QStringLiteral("path"), file(name) } },
+			};
+			auto const job_path = QString(file(name) + QLatin1String(".json"));
+			QFile job_file(job_path);
+			if (!job_file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+				return -1;
+			job_file.write(QJsonDocument(QJsonObject{ { QStringLiteral("steps"), steps } }).toJson());
+			job_file.close();
+			QProcess process;
+			auto env = QProcessEnvironment::systemEnvironment();
+			env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+			process.setProcessEnvironment(env);
+			process.start(QString::fromUtf8(FOOM_CLI_EXECUTABLE), { QStringLiteral("--run"), job_path });
+			if (!process.waitForFinished(120000))
+				return -1;
+			output = process.readAllStandardOutput() + process.readAllStandardError();
+			if (result && process.exitCode() == 0 && !result->loadFrom(file(name)))
+				return -1;
+			return process.exitCode();
+		};
+		auto const symbols = [](const char* value) { return QJsonObject{ { QStringLiteral("symbols"), QLatin1String(value) } }; };
+		{
+			// None: the objects take the map's symbols of their numbers, the two others are left out.
+			Map map;
+			QVERIFY2(run("none.foom", symbols("none"), &map) == 0, output.constData());
+			QCOMPARE(map.getNumSymbols(), 2);
+			QCOMPARE(map.getNumColors(), 1);
+			QCOMPARE(map.getNumObjects(), 3);
+			QVERIFY2(output.contains("\"objects_dropped\":2") || output.contains("\"objects_dropped\": 2"), output.constData());
+		}
+		{
+			// Absent: 103 and 104 come, 102 stays the map's.
+			Map map;
+			QVERIFY2(run("absent.foom", symbols("absent"), &map) == 0, output.constData());
+			QCOMPARE(map.getNumSymbols(), 4);
+			QCOMPARE(map.getNumColors(), 2);
+			QCOMPARE(map.getNumObjects(), 5);
+			QVERIFY(!numbered(map, "102.1"));
+		}
+		{
+			// Renumber: the different 102 comes as 102.1.
+			Map map;
+			QVERIFY2(run("renumber.foom", symbols("renumber"), &map) == 0, output.constData());
+			QCOMPARE(map.getNumSymbols(), 5);
+			QVERIFY(numbered(map, "102.1"));
+			QVERIFY2(output.contains("\"symbols_renumbered\":1") || output.contains("\"symbols_renumbered\": 1"), output.constData());
+		}
+		{
+			// All: every symbol and colour, the file's colours below the map's, or above them.
+			Map map;
+			QVERIFY2(run("all.foom", symbols("all"), &map) == 0, output.constData());
+			QCOMPARE(map.getNumSymbols(), 6);
+			QCOMPARE(colorNames(map), (QStringList{ QStringLiteral("Black"), QStringLiteral("Black"), QStringLiteral("Blue") }));
+			QCOMPARE(static_cast<const LineSymbol*>(numbered(map, "101"))->getColor(), map.getColor(0));
+			Map top;
+			auto all_top = symbols("all");
+			all_top.insert(QStringLiteral("colours"), QStringLiteral("top"));
+			QVERIFY2(run("all-top.foom", all_top, &top) == 0, output.constData());
+			QCOMPARE(colorNames(top), (QStringList{ QStringLiteral("Black"), QStringLiteral("Blue"), QStringLiteral("Black") }));
+			QCOMPARE(static_cast<const LineSymbol*>(numbered(top, "101"))->getColor(), top.getColor(2));
+			auto all_bottom = symbols("all");
+			all_bottom.insert(QStringLiteral("colours"), QStringLiteral("bottom"));
+			Map bottom;
+			QVERIFY2(run("all-bottom.foom", all_bottom, &bottom) == 0, output.constData());
+			QCOMPARE(colorNames(bottom), colorNames(map));
+		}
+		// A job which cannot be: a way which is none of the four, the place of the colours without "all",
+		// and the symbols of a map file together with a rule table.
+		QCOMPARE(run("bad-way.foom", symbols("some"), nullptr), 2);
+		auto colours_alone = symbols("absent");
+		colours_alone.insert(QStringLiteral("colours"), QStringLiteral("top"));
+		QCOMPARE(run("bad-colours.foom", colours_alone, nullptr), 2);
+		QCOMPARE(run("bad-place.foom", QJsonObject{ { QStringLiteral("symbols"), QStringLiteral("all") }, { QStringLiteral("colours"), QStringLiteral("middle") } }, nullptr), 2);
+		auto with_table = symbols("all");
+		with_table.insert(QStringLiteral("crt"), QStringLiteral("rules.crt"));
+		QCOMPARE(run("bad-table.foom", with_table, nullptr), 2);
+		// Without "symbols" the step is as it was.
+		Map plain;
+		QVERIFY2(run("plain.foom", QJsonObject{}, &plain) == 0, output.constData());
+		QCOMPARE(plain.getNumObjects(), 5);
 	}
 
 	/// Accept (1)
