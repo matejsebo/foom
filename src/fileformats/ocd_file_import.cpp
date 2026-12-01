@@ -965,7 +965,7 @@ GraphicSymbol graphicSymbolFor(const Ocd::ObjectV12& ocd_object, const Ocd::Obje
 		// The colour field is the number of a colour of the map.
 		auto const* color = colors.value(int(ocd_object.color), nullptr);
 		if (color)
-			result.symbol = makeOcdGraphicSymbol(ocd_object.type, color, ocd_object.line_width, nullptr, QStringLiteral("Graphic object"));
+			result.symbol = makeOcdGraphicSymbol(ocd_object.type, color, ocd_object.line_width, nullptr, QStringLiteral("Graphic object"), ocd_object.diam_flags);
 	}
 	else if (ocd_object.symbol == ocd_layout_object_symbol)
 	{

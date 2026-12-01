@@ -115,7 +115,7 @@ const MapColor* ocdLayoutColor(Map& map, const MapColorCmyk& cmyk, double opacit
 }
 
 
-std::unique_ptr<Symbol> makeOcdGraphicSymbol(int object_type, const MapColor* color, int line_width, const OcdLayoutStyle* style, const QString& name)
+std::unique_ptr<Symbol> makeOcdGraphicSymbol(int object_type, const MapColor* color, int line_width, const OcdLayoutStyle* style, const QString& name, int line_style)
 {
 	std::unique_ptr<Symbol> symbol;
 	switch (object_type)
@@ -125,6 +125,11 @@ std::unique_ptr<Symbol> makeOcdGraphicSymbol(int object_type, const MapColor* co
 			auto line = std::make_unique<LineSymbol>();
 			line->setColor(color);
 			line->setLineWidth(line_width / 100.0);
+			if (line_style >= 0)
+			{
+				line->setJoinStyle(line_style == 1 ? LineSymbol::RoundJoin : line_style == 4 ? LineSymbol::MiterJoin : LineSymbol::BevelJoin);
+				line->setCapStyle(line_style == 1 ? LineSymbol::RoundCap : LineSymbol::FlatCap);
+			}
 			symbol = std::move(line);
 		}
 		break;
@@ -178,6 +183,10 @@ bool isOcdGraphicSymbol(const Symbol* symbol, OcdGraphicStyle* style)
 			found.line_width = qRound(line->getLineWidth() / 10.0);
 			if (found.line_width <= 0 || found.line_width > 65535)
 				return false;
+			if (line->getJoinStyle() == LineSymbol::RoundJoin && line->getCapStyle() == LineSymbol::RoundCap)
+				found.line_style = 1;
+			else if (line->getJoinStyle() == LineSymbol::MiterJoin && line->getCapStyle() == LineSymbol::FlatCap)
+				found.line_style = 4;
 		}
 		break;
 	case Symbol::Area:

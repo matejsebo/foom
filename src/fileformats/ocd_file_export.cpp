@@ -2742,17 +2742,19 @@ int appendObjectString(const QString& /*object_string*/, const O& /*ocd_object*/
 // foom: the header of an object without a symbol,
 // see the design notes, "Graphic and layout objects written to OCD files".
 template< class O, class E >
-void exportGraphicObjectFields(O& /*ocd_object*/, E& /*entry*/, int /*symbol*/, quint32 /*color_field*/, int /*entry_color*/, int /*line_width*/)
+void exportGraphicObjectFields(O& /*ocd_object*/, E& /*entry*/, int /*symbol*/, quint32 /*color_field*/, int /*entry_color*/, int /*line_width*/, int /*line_style*/)
 {
 	// nothing before version 12
 }
 
-void exportGraphicObjectFields(Ocd::ObjectV12& ocd_object, Ocd::ObjectV12::IndexEntryType& entry, int symbol, quint32 color_field, int entry_color, int line_width)
+void exportGraphicObjectFields(Ocd::ObjectV12& ocd_object, Ocd::ObjectV12::IndexEntryType& entry, int symbol, quint32 color_field, int entry_color, int line_width, int line_style)
 {
 	ocd_object.symbol = entry.symbol = symbol;
 	ocd_object.color = qint32(color_field);
 	entry.color = decltype(entry.color)(entry_color);
 	ocd_object.line_width = quint16(ocd_object.type == 2 ? line_width : 0);
+	// The join and the cap of a graphic line, as the style of a line symbol.
+	ocd_object.diam_flags = quint16(ocd_object.type == 2 && symbol == ocd_graphic_object_symbol ? line_style : 0);
 }
 
 int appendObjectString(const QString& object_string, const Ocd::ObjectV12& ocd_object, QByteArray& data)
@@ -2788,9 +2790,9 @@ void OcdFileExport::handleObjectExtras(const Object* object, OcdObject& ocd_obje
 		else
 			isOcdGraphicSymbol(object->getSymbol(), &style);
 		if (graphic_kind == ocd_layout_object_symbol)
-			exportGraphicObjectFields(ocd_object, entry, graphic_kind, style.color ? ocdLayoutColorField(style.color->getCmyk()) : 0u, 65535, style.line_width);
+			exportGraphicObjectFields(ocd_object, entry, graphic_kind, style.color ? ocdLayoutColorField(style.color->getCmyk()) : 0u, 65535, style.line_width, 0);
 		else
-			exportGraphicObjectFields(ocd_object, entry, graphic_kind, convertColor(style.color), convertColor(style.color), style.line_width);
+			exportGraphicObjectFields(ocd_object, entry, graphic_kind, convertColor(style.color), convertColor(style.color), style.line_width, style.line_style);
 	}
 	// foom: course objects and the objects of a course's own graphics,
 	// the design notes, "OCD files from the course data".

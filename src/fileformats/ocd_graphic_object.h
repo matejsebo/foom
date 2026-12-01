@@ -83,8 +83,13 @@ const MapColor* ocdLayoutColor(Map& map, const MapColorCmyk& cmyk, double opacit
  * in a map: a line of the width (in 0.01 mm) for the object type 2, an area
  * for 3, and for the unformatted text 4 a text of the style's font. Returns
  * nullptr for other types, and for a text without a style.
+ *
+ * The line style is the field behind the width of a graphic line, with the
+ * numbers of a line symbol's style: 1 gives round joins and round caps, 4
+ * mitre joins and flat caps, and every other number from 0 bevel joins and
+ * flat caps. With -1 the line is as a new line symbol is.
  */
-std::unique_ptr<Symbol> makeOcdGraphicSymbol(int object_type, const MapColor* color, int line_width, const OcdLayoutStyle* style, const QString& name);
+std::unique_ptr<Symbol> makeOcdGraphicSymbol(int object_type, const MapColor* color, int line_width, const OcdLayoutStyle* style, const QString& name, int line_style = -1);
 
 
 /** The colour and the width of an object without a symbol. */
@@ -92,6 +97,7 @@ struct OcdGraphicStyle
 {
 	const MapColor* color = nullptr;
 	int line_width = 0;  ///< In 0.01 mm; 0 for an area.
+	int line_style = 0;  ///< Of a line: 1 for round joins and round caps, 4 for mitre joins and flat caps, else 0.
 };
 
 /**

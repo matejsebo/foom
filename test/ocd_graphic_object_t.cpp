@@ -162,6 +162,125 @@ private slots:
 		QVERIFY(!makeOcdGraphicSymbol(5, &color, 0, &style, {}));
 	}
 
+	/// The join and the cap of a graphic line: the field behind its width.
+	void graphicLineStyle()
+	{
+		struct Row
+		{
+			int field;
+			LineSymbol::JoinStyle join;
+			LineSymbol::CapStyle cap;
+			int written;
+		};
+		auto const rows = {
+			Row { 1, LineSymbol::RoundJoin, LineSymbol::RoundCap, 1 },
+			Row { 4, LineSymbol::MiterJoin, LineSymbol::FlatCap, 4 },
+			Row { 0, LineSymbol::BevelJoin, LineSymbol::FlatCap, 0 },
+			Row { 2, LineSymbol::BevelJoin, LineSymbol::FlatCap, 0 },  // pointed ends, which such a line has no lengths for
+			Row { 7, LineSymbol::BevelJoin, LineSymbol::FlatCap, 0 },
+		};
+		auto const name = QStringLiteral("Graphic object");
+		MapColor color(QStringLiteral("Brown"), 0);
+		for (auto const& row : rows)
+		{
+			auto symbol = makeOcdGraphicSymbol(2, &color, 21, nullptr, name, row.field);
+			QVERIFY(symbol);
+			QCOMPARE(symbol->asLine()->getJoinStyle(), row.join);
+			QCOMPARE(symbol->asLine()->getCapStyle(), row.cap);
+			OcdGraphicStyle style;
+			QVERIFY(isOcdGraphicSymbol(symbol.get(), &style));
+			QCOMPARE(style.line_style, row.written);
+		}
+		// Without the field the line is as a new line symbol is.
+		auto plain = makeOcdGraphicSymbol(2, &color, 21, nullptr, name);
+		QCOMPARE(plain->asLine()->getJoinStyle(), LineSymbol().getJoinStyle());
+		QCOMPARE(plain->asLine()->getCapStyle(), LineSymbol().getCapStyle());
+
+		// Through a file.
+		auto const* format = FileFormats.findFormat("OCD2018");
+		QVERIFY(format);
+		Map map;
+		map.setScaleDenominator(10000);
+		auto* brown = new MapColor(QStringLiteral("Brown"), 0);
+		brown->setCmyk({ 0.0f, 0.56f, 1.0f, 0.18f });
+		map.addColor(brown, 0);
+		auto y = 10.0;
+		for (int field : { 1, 4, 0 })
+		{
+			auto* symbol = makeOcdGraphicSymbol(2, brown, 21 + field, nullptr, name, field).release();
+			map.addSymbol(symbol, map.getNumSymbols());
+			auto* path = new PathObject(symbol);
+			path->addCoordinate(MapCoord(10.0, y));
+			path->addCoordinate(MapCoord(30.0, y));
+			path->addCoordinate(MapCoord(30.0, y + 5.0));
+			map.addObject(path, 0);
+			y += 10.0;
+		}
+		QBuffer buffer;
+		QVERIFY(buffer.open(QIODevice::ReadWrite));
+		{
+			auto exporter = format->makeExporter({}, &map, nullptr);
+			exporter->setDevice(&buffer);
+			QVERIFY(exporter->doExport());
+		}
+		auto bytes = buffer.data();
+		auto* d = reinterpret_cast<uchar*>(bytes.data());
+		// The objects by the widths of their lines; the field is the two bytes behind the width.
+		std::vector<quint32> places(3, 0);
+		for (auto block = qFromLittleEndian<quint32>(d + 12); block; block = qFromLittleEndian<quint32>(d + block))
+		{
+			for (int i = 0; i < 256; ++i)
+			{
+				auto const pos = qFromLittleEndian<quint32>(d + block + 4 + 40 * quint32(i) + 16);
+				if (!pos)
+					continue;
+				QCOMPARE(qFromLittleEndian<qint32>(d + pos), ocd_graphic_object_symbol);
+				auto const width = qFromLittleEndian<quint16>(d + pos + 12);
+				auto const field = qFromLittleEndian<quint16>(d + pos + 14);
+				QCOMPARE(int(width), 21 + int(field));
+				QVERIFY(field == 1 || field == 4 || field == 0);
+				places[field == 1 ? 0 : field == 4 ? 1 : 2] = pos;
+			}
+		}
+		QVERIFY(places[0] && places[1] && places[2]);
+
+		auto const read = [format](const QByteArray& file, int width) -> const LineSymbol* {
+			auto* loaded = new Map();  // kept for the symbol's sake
+			QBuffer written;
+			written.setData(file);
+			if (!written.open(QIODevice::ReadOnly))
+				return nullptr;
+			auto importer = format->makeImporter({}, loaded, nullptr);
+			importer->setDevice(&written);
+			if (!importer->doImport())
+				return nullptr;
+			auto const* part = loaded->getPart(0);
+			for (int i = 0; i < part->getNumObjects(); ++i)
+			{
+				auto const* symbol = part->getObject(i)->getSymbol();
+				if (symbol->getType() == Symbol::Line && symbol->asLine()->getLineWidth() == 10 * width)
+					return symbol->asLine();
+			}
+			return nullptr;
+		};
+		for (auto const& row : rows)
+		{
+			if (row.field != row.written)
+				continue;
+			auto const* line = read(bytes, 21 + row.field);
+			QVERIFY(line);
+			QVERIFY(line->isPrivate());
+			QCOMPARE(line->getJoinStyle(), row.join);
+			QCOMPARE(line->getCapStyle(), row.cap);
+		}
+		// Another number in the field is read as 0 is.
+		qToLittleEndian<quint16>(2, d + places[0] + 14);
+		auto const* line = read(bytes, 22);
+		QVERIFY(line);
+		QCOMPARE(line->getJoinStyle(), LineSymbol::BevelJoin);
+		QCOMPARE(line->getCapStyle(), LineSymbol::FlatCap);
+	}
+
 	/// Accept (4): the entry of a layout line, area or text in the strings of type 27 is no image and no fault.
 	void layoutEntry()
 	{
