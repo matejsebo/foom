@@ -663,6 +663,9 @@ void MainWindow::setShortcutsBlocked(bool blocked)
 
 bool MainWindow::closeFile()
 {
+	if (controller)
+		controller->finishTextEntry();  // foom: what is being typed is a change of the file
+	
 	bool closed = !has_opened_file || showSaveOnCloseDialog();
 	if (closed)
 	{
@@ -711,6 +714,9 @@ bool MainWindow::event(QEvent* event)
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+	if (controller)
+		controller->finishTextEntry();  // foom: what is being typed is a change of the file
+	
 	if (!has_opened_file)
 	{
 		saveWindowSettings();

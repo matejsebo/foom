@@ -701,6 +701,19 @@ bool MapEditorController::isEditingInProgress() const
 	return editing_in_progress;
 }
 
+// foom
+void MapEditorController::finishTextEntry()
+{
+	// The window's shortcuts are blocked for as long as a text is being typed.
+	if (!window || !window->shortcutsBlocked())
+		return;
+	for (auto* tool : { override_tool, current_tool })
+	{
+		if (tool && tool->editingInProgress())
+			tool->finishEditing();
+	}
+}
+
 
 void MapEditorController::setEditorActivity(MapEditorActivity* new_activity)
 {

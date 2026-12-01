@@ -662,6 +662,42 @@ private slots:
 		}
 	}
 
+	// A text which is open for typing when the window is closed is taken
+	// into its object first, so that it counts as a change of the file.
+	void textEntryKeptOnClose()
+	{
+		BasicMap m;
+		auto* text = new TextObject(m.text);
+		text->setAnchorPosition(MapCoordF(0.0, 0.0));
+		text->setText(QStringLiteral("Bach"));
+		m.map->addObject(text);
+		Editor e(m.map);
+		e.editor->setTool(new EditPointTool(e.editor, nullptr));
+		m.map->clearObjectSelection(false);
+		m.map->addObjectToSelection(text, true);
+		text->update();
+		m.map->setHasUnsavedChanges(false);
+		// On the letters, away from the handle of the anchor.
+		auto const extent = text->getExtent();
+		auto const place = e.pixel(extent.center().x() + 0.3 * extent.width(), extent.center().y());
+		QMouseEvent hover(QEvent::MouseMove, place, e.map_widget->mapToGlobal(place), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(e.map_widget, &hover);
+		QTest::mouseClick(e.map_widget, Qt::LeftButton, {}, place);
+		QVERIFY(e.window->shortcutsBlocked());  // the text is open for typing
+		QTest::keyClick(e.map_widget, Qt::Key_X);
+		QVERIFY(m.map->getCurrentPart()->getObject(0)->asText()->getText().contains(QLatin1Char('x')));
+		QVERIFY(!m.map->hasUnsavedChanges());
+
+		// No file is open, so nothing is asked.
+		e.window->setAttribute(Qt::WA_DeleteOnClose, false);
+		QVERIFY(e.window->close());
+		QVERIFY(!e.window->shortcutsBlocked());
+		QVERIFY(m.map->hasUnsavedChanges());
+		QVERIFY(m.map->getCurrentPart()->getObject(0)->asText()->getText().contains(QLatin1Char('x')));
+		QCOMPARE(m.map->getCurrentPart()->getNumObjects(), 1);
+		e.editor->setTool(nullptr);
+	}
+
 	// Seen on 2026-11-22: with the font of a text symbol, whose size is in map
 	// units, the buttons were centimetres high and the dialog filled the screen.
 	void insertGlyphDialogSize()

@@ -98,6 +98,11 @@ bool MainWindowController::isEditingInProgress() const
 	return false;
 }
 
+void MainWindowController::finishTextEntry()
+{
+	// nothing
+}
+
 bool MainWindowController::keyPressEventFilter(QKeyEvent* event)
 {
 	Q_UNUSED(event);

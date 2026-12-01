@@ -246,6 +246,12 @@ public:
 	bool isEditingInProgress() const override;
 	
 	/**
+	 * foom: Ends the typing of a text, as Esc does, so that what was typed
+	 * is in the map.
+	 */
+	void finishTextEntry() override;
+	
+	/**
 	 * Adds a floating dock widget to the main window.
 	 * Adjusts some geometric properties.
 	 */

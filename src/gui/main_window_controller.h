@@ -112,6 +112,15 @@ public:
 	virtual bool isEditingInProgress() const;
 	
 	/**
+	 * foom: Takes a text which is being typed into its object, so that it
+	 * counts as a change of the file. The window calls this before it asks
+	 * whether the file is to be saved.
+	 *
+	 * The default implementation does nothing.
+	 */
+	virtual void finishTextEntry();
+	
+	/**
 	 * @brief Receives key press events from the main window.
 	 * 
 	 * QKeyEvent starts with isAccepted() == true, so the return value of this
