@@ -370,6 +370,10 @@ void RunnerCheckTest::failOnTest()
 	auto const log = result.logOf("check");
 	QCOMPARE(log.value(QLatin1String("ok")).toBool(true), false);
 	QVERIFY(!log.value(QLatin1String("message")).toString().isEmpty());
+	// The message counts the issues, one issue or several issues.
+	auto const message = log.value(QLatin1String("message")).toString();
+	QVERIFY2(message.startsWith(QLatin1String("1 issue of severity ")) || message.contains(QLatin1String(" issues of severity ")), qPrintable(message));
+	QVERIFY2(!message.startsWith(QLatin1String("1 issues")), qPrintable(message));
 	
 	result = runJob("pass.json", { stepOf("check", {
 		{ QStringLiteral("rules"), QJsonArray{ QStringLiteral("legibility") } },

@@ -1535,7 +1535,7 @@ private slots:
 		auto const map_before = bytes(map_path);
 		auto const base_before = bytes(base_path);
 		QVERIFY(runJob({ step("open", map_path), step("merge-from-file", copy_path) }, "conflict.json", &output) != 0);
-		QVERIFY2(output.contains("conflict"), output.constData());
+		QVERIFY2(output.contains("1 conflict: set"), output.constData());
 		QCOMPARE(bytes(map_path), map_before);
 		QCOMPARE(bytes(base_path), base_before);
 		

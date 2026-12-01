@@ -245,6 +245,13 @@ StepResult failure(const QString& message)
 	return result;
 }
 
+/// "1 issue", "3 issues": the messages of the runner are English and are not translated.
+QString counted(int n, const char* one, const char* several)
+{
+	return QString::number(n) + QLatin1Char(' ') + QLatin1String(n == 1 ? one : several);
+}
+
+
 QString lastWarning(const std::vector<QString>& warnings, const QString& fallback)
 {
 	return warnings.empty() ? fallback : warnings.back();
@@ -341,7 +348,7 @@ CrsChoice parseCrs(const Params& p, const QString& text)
 		for (auto& value : values)
 			value = value.trimmed();
 		if (values.size() != int(crs_template->parameters().size()))
-			p.fail(QString::fromLatin1("CRS \"%1\" takes %2 parameter(s)").arg(id, QString::number(crs_template->parameters().size())));
+			p.fail(QString::fromLatin1("CRS \"%1\" takes %2").arg(id, counted(int(crs_template->parameters().size()), "parameter", "parameters")));
 		
 		if (id == QLatin1String("UTM"))
 		{
@@ -2482,7 +2489,7 @@ StepResult StepRunner::checkStep(const Step& step)
 	if (failing > 0)
 	{
 		result.ok = false;
-		result.message = QString::fromLatin1("%1 issue(s) of severity %2 or higher").arg(QString::number(failing), severityName(Issue::Severity(fail_on)));
+		result.message = QString::fromLatin1("%1 of severity %2 or higher").arg(counted(int(failing), "issue", "issues"), severityName(Issue::Severity(fail_on)));
 	}
 	return result;
 }
@@ -2800,8 +2807,8 @@ StepResult StepRunner::mergeFromFile(const Step& step)
 	else if (conflicts == QLatin1String("prefilled"))
 		plan.acceptPrefilled();
 	else if (plan.unresolved() > 0)
-		return failure(QString::fromLatin1("%1 conflict(s)%2: set \"conflicts\" to \"mine\", \"theirs\", \"both\" or \"prefilled\"")
-		               .arg(plan.unresolved()).arg(plan.two_way ? QLatin1String(" (the base file is missing, so every difference is one)") : QLatin1String("")));
+		return failure(QString::fromLatin1("%1%2: set \"conflicts\" to \"mine\", \"theirs\", \"both\" or \"prefilled\"")
+		               .arg(counted(int(plan.unresolved()), "conflict", "conflicts")).arg(plan.two_way ? QLatin1String(" (the base file is missing, so every difference is one)") : QLatin1String("")));
 	
 	MergeResult merged;
 	if (!applyMerge(*map, *input.theirs, plan, &merged, &error))

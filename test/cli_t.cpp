@@ -382,6 +382,14 @@ private slots:
 		QVERIFY(qAbs(georef.getGeographicRefPoint().latitude() - 59.9) < 0.00001);
 		QVERIFY(qAbs(georef.getGeographicRefPoint().longitude() - 15.0) < 0.00001);
 		QVERIFY(qAbs(georef.getDeclination() - 3.5) < 0.01);
+		// A wrong number of parameters is said with the number which the system takes.
+		auto const wrong = run(writeJob(QStringLiteral("georef-wrong.json"), {
+			step(QStringLiteral("open"), {{ QStringLiteral("path"), testData(QStringLiteral("rotated.omap")) }}),
+			step(QStringLiteral("set-georeferencing"), {{ QStringLiteral("crs"), QStringLiteral("UTM:14 N,7") }}),
+		}));
+		QVERIFY(wrong.exit_code != int(Success));
+		QByteArray const said = wrong.out + wrong.err;
+		QVERIFY2(said.contains("takes 1 parameter") && !said.contains("parameter(s)"), said.constData());
 	}
 	
 	

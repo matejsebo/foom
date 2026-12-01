@@ -1934,7 +1934,11 @@ void OpsTest::convertToPointsTest()
 	map.addObject(point);
 	result = ops::convertToPoints(map, { point, bend }, params);
 	QCOMPARE(result.out.size(), std::size_t(1));
-	QVERIFY(!result.warning.isEmpty());
+	QCOMPARE(result.warning, QStringLiteral("1 point object was left alone."));
+	auto* second_point = new PointObject(point_symbol);
+	map.addObject(second_point);
+	result = ops::convertToPoints(map, { point, bend, second_point }, params);
+	QCOMPARE(result.warning, QStringLiteral("2 point objects were left alone."));
 	params.symbol = nullptr;
 	QVERIFY(!ops::convertToPoints(map, { bend }, params).error.isEmpty());
 }

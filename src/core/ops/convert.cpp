@@ -119,7 +119,8 @@ OpResult convertToPoints(const Map& /*map*/, const std::vector<const Object*>& i
 		result.consumed.push_back(object);
 	}
 	if (skipped > 0)
-		result.warning = QStringLiteral("%1 point object(s) were left alone.").arg(skipped);
+		result.warning = skipped == 1 ? QStringLiteral("1 point object was left alone.")
+		                              : QStringLiteral("%1 point objects were left alone.").arg(skipped);
 	return result;
 }
 
