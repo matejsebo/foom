@@ -5198,7 +5198,7 @@ int MapEditorController::selectFound(const std::vector<Object*>& found)
 		map->addObjectToSelection(object, false);
 	map->emitSelectionChanged();
 	if (window)
-		window->showStatusBarMessage(tr("%1 object(s) selected").arg(int(found.size())), 5000);
+		window->showStatusBarMessage(tr("%n object(s) selected", nullptr, int(found.size())), 5000);
 	return int(found.size());
 }
 
@@ -5353,7 +5353,7 @@ int MapEditorController::loadSavedSelection(const QString& name)
 	}
 	auto const count = selectFound(objects);
 	if (elsewhere > 0 && window)
-		window->showStatusBarMessage(tr("%1 object(s) selected; %2 of the saved selection lie in other parts").arg(count).arg(elsewhere), 5000);
+		window->showStatusBarMessage(tr("%n object(s) selected", nullptr, int(count)) + QLatin1String("; ") + tr("%n object(s) of the saved selection lie in other parts", nullptr, int(elsewhere)), 5000);
 	return count;
 }
 
@@ -7388,11 +7388,11 @@ void MapEditorController::importSymbolDescriptionsClicked()
 		return;
 	}
 	auto const result = applySymbolDescriptionsCsv(*map, QString::fromUtf8(file.readAll()));
-	auto message = tr("%1 symbol(s) changed.").arg(result.changed);
+	auto message = tr("%n symbol(s) changed.", nullptr, int(result.changed));
 	if (!result.unmatched.isEmpty())
-		message += QLatin1Char('\n') + tr("No symbol has the number(s): %1").arg(result.unmatched.join(QStringLiteral(", ")));
+		message += QLatin1Char('\n') + tr("No symbol has the number(s): %1", nullptr, int(result.unmatched.size())).arg(result.unmatched.join(QStringLiteral(", ")));
 	if (result.malformed > 0)
-		message += QLatin1Char('\n') + tr("%1 row(s) without three fields were skipped.").arg(result.malformed);
+		message += QLatin1Char('\n') + tr("%n row(s) without three fields were skipped.", nullptr, int(result.malformed));
 	QMessageBox::information(window, tr("Import symbol descriptions"), message);
 }
 
@@ -7416,7 +7416,7 @@ void MapEditorController::updateSymbolsClicked()
 	auto const report = updateSymbolsFrom(*map, reference, percent / 100.0);
 	auto const list = [](const QStringList& items) { return items.isEmpty() ? tr("none") : items.join(QStringLiteral(", ")); };
 	QMessageBox::information(window, tr("Update from file"),
-	                         tr("Changed: %1\nAdded: %2\nUnchanged: %3 symbol(s)").arg(list(report.changed), list(report.added)).arg(report.unchanged.size()));
+	                         tr("Changed: %1\nAdded: %2\nUnchanged: %n symbol(s)", nullptr, int(report.unchanged.size())).arg(list(report.changed), list(report.added)));
 }
 
 // foom: the design notes, "Compare with file".
@@ -7517,7 +7517,7 @@ int MapEditorController::applyStatusSet(const QString& name)
 		return 0;
 	auto const changed = OpenOrienteering::applyStatusSet(*map, *found);
 	if (window)
-		window->showStatusBarMessage(tr("%1 symbol(s) changed").arg(changed), 5000);
+		window->showStatusBarMessage(tr("%n symbol(s) changed", nullptr, int(changed)), 5000);
 	return changed;
 }
 
@@ -7598,7 +7598,7 @@ void MapEditorController::replaceFontClicked()
 	if (dialog.onlySelected() && scope.empty())
 		return;
 	auto const count = replaceFont(*map, dialog.fromFont(), dialog.toFont(), scope);
-	window->showStatusBarMessage(tr("%1 symbol(s) changed").arg(count), 5000);
+	window->showStatusBarMessage(tr("%n symbol(s) changed", nullptr, int(count)), 5000);
 }
 
 void MapEditorController::replaceColorClicked()
@@ -7610,7 +7610,7 @@ void MapEditorController::replaceColorClicked()
 	if (dialog.onlySelected() && scope.empty())
 		return;
 	auto const count = replaceColor(*map, dialog.fromColor(), dialog.toColor(), scope);
-	window->showStatusBarMessage(tr("%1 symbol(s) changed").arg(count), 5000);
+	window->showStatusBarMessage(tr("%n symbol(s) changed", nullptr, int(count)), 5000);
 }
 
 void MapEditorController::renumberSymbolsClicked()
@@ -7622,7 +7622,7 @@ void MapEditorController::renumberSymbolsClicked()
 	if (dialog.onlySelected() && scope.empty())
 		return;
 	auto const count = renumberSymbols(*map, dialog.start(), dialog.step(), scope);
-	window->showStatusBarMessage(tr("%1 symbol(s) renumbered").arg(count), 5000);
+	window->showStatusBarMessage(tr("%n symbol(s) renumbered", nullptr, int(count)), 5000);
 }
 
 // foom: the design notes, "Object information".
@@ -9648,8 +9648,10 @@ void MapEditorController::elevationWizardClicked()
 		hideAllTemplates(false);
 		showTemplateWindow(true);
 	}
-	window->showStatusBarMessage(tr("Elevation wizard: %1 file(s) written, %2 contour line(s) and %3 feature(s) added")
-	                             .arg(result.files.size()).arg(result.contours).arg(result.features), 8000);
+	window->showStatusBarMessage(tr("Elevation wizard: %1, %2 and %3 added")
+	                             .arg(tr("%n file(s) written", nullptr, int(result.files.size())),
+	                                  tr("%n contour line(s)", nullptr, int(result.contours)),
+	                                  tr("%n feature(s)", nullptr, int(result.features))), 8000);
 }
 
 void MapEditorController::elevationInfoClicked()
@@ -10276,9 +10278,12 @@ int MapEditorController::extractLandforms(const LandformParams& params)
 	if (window)
 	{
 		if (params.cliffs || params.trees)
-			window->showStatusBarMessage(tr("%1 knoll(s), %2 small depression(s), %3 cliff(s) and %4 tree(s) extracted").arg(features.knolls).arg(features.depressions).arg(features.cliffs).arg(features.trees), 5000);
+			window->showStatusBarMessage(tr("%1, %2, %3 and %4 extracted")
+			                             .arg(tr("%n knoll(s)", nullptr, int(features.knolls)), tr("%n small depression(s)", nullptr, int(features.depressions)),
+			                                  tr("%n cliff(s)", nullptr, int(features.cliffs)), tr("%n tree(s)", nullptr, int(features.trees))), 5000);
 		else
-			window->showStatusBarMessage(tr("%1 knoll(s) and %2 small depression(s) extracted").arg(features.knolls).arg(features.depressions), 5000);
+			window->showStatusBarMessage(tr("%1 and %2 extracted")
+			                             .arg(tr("%n knoll(s)", nullptr, int(features.knolls)), tr("%n small depression(s)", nullptr, int(features.depressions))), 5000);
 	}
 	return count;
 }
@@ -10437,7 +10442,7 @@ int MapEditorController::mergeContourLines(double tolerance)
 	}
 	applyOpResult(std::move(result));
 	if (window)
-		window->showStatusBarMessage(tr("%1 join(s) of contour lines").arg(joins), 5000);
+		window->showStatusBarMessage(tr("%n join(s) of contour lines", nullptr, int(joins)), 5000);
 	return joins;
 }
 

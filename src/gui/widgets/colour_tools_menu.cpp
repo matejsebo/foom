@@ -125,7 +125,7 @@ void loadColours(Map* map, QWidget* parent)
 	auto const replace = tr("Replace: colours of the same name take the file's definition and order");
 	auto const append = tr("Append: add only the colours which the map does not have");
 	bool ok = false;
-	auto const choice = QInputDialog::getItem(parent, title, tr("%1 colour(s) in the file.").arg(source.getNumColors()),
+	auto const choice = QInputDialog::getItem(parent, title, QCoreApplication::translate("OpenOrienteering::ColourTools", "%n colour(s) in the file.", nullptr, int(source.getNumColors())),
 	                                          QStringList{ replace, append }, 0, false, &ok);
 	if (!ok)
 		return;
@@ -162,7 +162,7 @@ void showUsage(Map* map, QWidget* parent)
 	for (auto const& use : usage)
 		unused += use.used ? 0 : 1;
 	showReport(parent, tr("Colour usage"),
-	           tr("%1 colour(s), %2 of them not used.").arg(usage.size()).arg(unused),
+	           QCoreApplication::translate("OpenOrienteering::ColourTools", "%n colour(s), %1 of them not used.", nullptr, int(usage.size())).arg(unused),
 	           colourUsageText(usage));
 }
 
@@ -180,7 +180,7 @@ void deleteUnused(Map* map, QWidget* parent)
 		QMessageBox::information(parent, title, tr("Every colour is used."));
 		return;
 	}
-	if (QMessageBox::question(parent, title, tr("Delete %1 colour(s)?\n\n%2").arg(names.size()).arg(names.join(QLatin1Char('\n'))))
+	if (QMessageBox::question(parent, title, QCoreApplication::translate("OpenOrienteering::ColourTools", "Delete %n colour(s)?\n\n%1", nullptr, int(names.size())).arg(names.join(QLatin1Char('\n'))))
 	    != QMessageBox::Yes)
 		return;
 	deleteUnusedColours(*map);

@@ -90,7 +90,7 @@ private slots:
 			}
 		}
 		QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
-		QVERIFY(messages >= 98);
+		QVERIFY2(messages >= 118, qPrintable(QString::number(messages)));
 	}
 
 	void formsTest_data()
@@ -153,6 +153,48 @@ private slots:
 		row("glyphs, many", "OpenOrienteering::PdfImport",
 		    "%n glyph(s) without a Unicode mapping were left out of the text.", 7,
 		    "7 glyphs without a Unicode mapping were left out of the text.");
+		// Texts which had their number as an argument of the text, and no forms.
+		auto const editor = "OpenOrienteering::MapEditorController";
+		// As the same text reads where upstream has it.
+		row("selected, one", editor, "%n object(s) selected", 1, "One object selected");
+		row("selected, many", editor, "%n object(s) selected", 39, "39 objects selected");
+		row("in other parts, one", editor, "%n object(s) of the saved selection lie in other parts", 1,
+		    "1 object of the saved selection lies in other parts");
+		row("in other parts, many", editor, "%n object(s) of the saved selection lie in other parts", 2,
+		    "2 objects of the saved selection lie in other parts");
+		row("descriptions changed, one", editor, "%n symbol(s) changed.", 1, "1 symbol changed.");
+		row("no such number, one", editor, "No symbol has the number(s): %1", 1, "No symbol has the number: %1");
+		row("no such number, many", editor, "No symbol has the number(s): %1", 2, "No symbol has the numbers: %1");
+		row("rows skipped, one", editor, "%n row(s) without three fields were skipped.", 1,
+		    "1 row without three fields was skipped.");
+		row("rows skipped, many", editor, "%n row(s) without three fields were skipped.", 3,
+		    "3 rows without three fields were skipped.");
+		row("unchanged, one", editor, "Changed: %1\nAdded: %2\nUnchanged: %n symbol(s)", 1,
+		    "Changed: %1\nAdded: %2\nUnchanged: 1 symbol");
+		row("unchanged, many", editor, "Changed: %1\nAdded: %2\nUnchanged: %n symbol(s)", 160,
+		    "Changed: %1\nAdded: %2\nUnchanged: 160 symbols");
+		row("symbols changed, many", editor, "%n symbol(s) changed", 2, "2 symbols changed");
+		row("symbols renumbered, one", editor, "%n symbol(s) renumbered", 1, "1 symbol renumbered");
+		row("files written, one", editor, "%n file(s) written", 1, "1 file written");
+		row("contour lines, many", editor, "%n contour line(s)", 12, "12 contour lines");
+		row("features, one", editor, "%n feature(s)", 1, "1 feature");
+		row("knolls, one", editor, "%n knoll(s)", 1, "1 knoll");
+		row("depressions, many", editor, "%n small depression(s)", 4, "4 small depressions");
+		row("cliffs, one", editor, "%n cliff(s)", 1, "1 cliff");
+		row("trees, many", editor, "%n tree(s)", 250, "250 trees");
+		row("joins, one", editor, "%n join(s) of contour lines", 1, "1 join of contour lines");
+		auto const colours = "OpenOrienteering::ColourTools";
+		row("colours in the file, one", colours, "%n colour(s) in the file.", 1, "1 colour in the file.");
+		row("colours used, many", colours, "%n colour(s), %1 of them not used.", 49, "49 colours, %1 of them not used.");
+		row("colours used, one", colours, "%n colour(s), %1 of them not used.", 1, "1 colour, %1 of them not used.");
+		row("colours deleted, one", colours, "Delete %n colour(s)?\n\n%1", 1, "Delete 1 colour?\n\n%1");
+		row("colours deleted, many", colours, "Delete %n colour(s)?\n\n%1", 5, "Delete 5 colours?\n\n%1");
+		row("relay legs, one", "OpenOrienteering::CourseRelay",
+		    "A team variation of %1 branches cannot be run on %n leg(s): the number of branches must be the number of legs, or divide it.", 1,
+		    "A team variation of %1 branches cannot be run on 1 leg: the number of branches must be the number of legs, or divide it.");
+		row("relay legs, many", "OpenOrienteering::CourseRelay",
+		    "A team variation of %1 branches cannot be run on %n leg(s): the number of branches must be the number of legs, or divide it.", 5,
+		    "A team variation of %1 branches cannot be run on 5 legs: the number of branches must be the number of legs, or divide it.");
 	}
 
 	void formsTest()

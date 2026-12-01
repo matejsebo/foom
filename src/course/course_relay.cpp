@@ -156,7 +156,7 @@ private:
 		else if (count < 2)
 			fail(tr("A variation needs at least two branches."));
 		else if (int(legs.size()) % count != 0)
-			fail(tr("A team variation of %1 branches cannot be run on %2 leg(s): the number of branches must be the number of legs, or divide it.").arg(count).arg(legs.size()));
+			fail(QCoreApplication::translate("OpenOrienteering::CourseRelay", "A team variation of %1 branches cannot be run on %n leg(s): the number of branches must be the number of legs, or divide it.", nullptr, int(legs.size())).arg(count));
 		
 		auto& stored = structure.team_forks[std::size_t(node.fork)];
 		stored.end = j;

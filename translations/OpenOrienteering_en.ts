@@ -80,6 +80,36 @@
             <numerusform>%n colours in the file. Colours of the same name take their CMYK values.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <location filename="../src/gui/widgets/colour_tools_menu.cpp" line="128"/>
+        <source>%n colour(s) in the file.</source>
+        <translation>
+            <numerusform>%n colour in the file.</numerusform>
+            <numerusform>%n colours in the file.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/widgets/colour_tools_menu.cpp" line="165"/>
+        <source>%n colour(s), %1 of them not used.</source>
+        <translation>
+            <numerusform>%n colour, %1 of them not used.</numerusform>
+            <numerusform>%n colours, %1 of them not used.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/widgets/colour_tools_menu.cpp" line="183"/>
+        <source>Delete %n colour(s)?
+
+%1</source>
+        <translation>
+            <numerusform>Delete %n colour?
+
+%1</numerusform>
+            <numerusform>Delete %n colours?
+
+%1</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>OpenOrienteering::ColourUsage</name>
@@ -168,6 +198,17 @@
         <translation>
             <numerusform>%n control got other punching unit IDs.</numerusform>
             <numerusform>%n controls got other punching unit IDs.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>OpenOrienteering::CourseRelay</name>
+    <message numerus="yes">
+        <location filename="../src/course/course_relay.cpp" line="159"/>
+        <source>A team variation of %1 branches cannot be run on %n leg(s): the number of branches must be the number of legs, or divide it.</source>
+        <translation>
+            <numerusform>A team variation of %1 branches cannot be run on %n leg: the number of branches must be the number of legs, or divide it.</numerusform>
+            <numerusform>A team variation of %1 branches cannot be run on %n legs: the number of branches must be the number of legs, or divide it.</numerusform>
         </translation>
     </message>
 </context>
@@ -344,6 +385,23 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="5201"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="5356"/>
+        <source>%n object(s) selected</source>
+        <translation>
+            <numerusform>One object selected</numerusform>
+            <numerusform>%n objects selected</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="5356"/>
+        <source>%n object(s) of the saved selection lie in other parts</source>
+        <translation>
+            <numerusform>%n object of the saved selection lies in other parts</numerusform>
+            <numerusform>%n objects of the saved selection lie in other parts</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location filename="../src/gui/map/map_editor.cpp" line="5674"/>
         <source>Imported %n extent(s).</source>
         <translation>
@@ -465,6 +523,62 @@
         </translation>
     </message>
     <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7391"/>
+        <source>%n symbol(s) changed.</source>
+        <translation>
+            <numerusform>%n symbol changed.</numerusform>
+            <numerusform>%n symbols changed.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7393"/>
+        <source>No symbol has the number(s): %1</source>
+        <translation>
+            <numerusform>No symbol has the number: %1</numerusform>
+            <numerusform>No symbol has the numbers: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7395"/>
+        <source>%n row(s) without three fields were skipped.</source>
+        <translation>
+            <numerusform>%n row without three fields was skipped.</numerusform>
+            <numerusform>%n rows without three fields were skipped.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7419"/>
+        <source>Changed: %1
+Added: %2
+Unchanged: %n symbol(s)</source>
+        <translation>
+            <numerusform>Changed: %1
+Added: %2
+Unchanged: %n symbol</numerusform>
+            <numerusform>Changed: %1
+Added: %2
+Unchanged: %n symbols</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7520"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="7601"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="7613"/>
+        <source>%n symbol(s) changed</source>
+        <translation>
+            <numerusform>%n symbol changed</numerusform>
+            <numerusform>%n symbols changed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="7625"/>
+        <source>%n symbol(s) renumbered</source>
+        <translation>
+            <numerusform>%n symbol renumbered</numerusform>
+            <numerusform>%n symbols renumbered</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location filename="../src/gui/map/map_editor.cpp" line="8128"/>
         <source>%n object(s) added.</source>
         <translation>
@@ -547,7 +661,31 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/map/map_editor.cpp" line="9699"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="9652"/>
+        <source>%n file(s) written</source>
+        <translation>
+            <numerusform>%n file written</numerusform>
+            <numerusform>%n files written</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="9653"/>
+        <source>%n contour line(s)</source>
+        <translation>
+            <numerusform>%n contour line</numerusform>
+            <numerusform>%n contour lines</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="9654"/>
+        <source>%n feature(s)</source>
+        <translation>
+            <numerusform>%n feature</numerusform>
+            <numerusform>%n features</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="9701"/>
         <source>%n contour line(s) generated</source>
         <translation>
             <numerusform>%n contour line generated</numerusform>
@@ -555,7 +693,49 @@
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/gui/map/map_editor.cpp" line="10576"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="10282"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="10286"/>
+        <source>%n knoll(s)</source>
+        <translation>
+            <numerusform>%n knoll</numerusform>
+            <numerusform>%n knolls</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="10282"/>
+        <location filename="../src/gui/map/map_editor.cpp" line="10286"/>
+        <source>%n small depression(s)</source>
+        <translation>
+            <numerusform>%n small depression</numerusform>
+            <numerusform>%n small depressions</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="10283"/>
+        <source>%n cliff(s)</source>
+        <translation>
+            <numerusform>%n cliff</numerusform>
+            <numerusform>%n cliffs</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="10283"/>
+        <source>%n tree(s)</source>
+        <translation>
+            <numerusform>%n tree</numerusform>
+            <numerusform>%n trees</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="10445"/>
+        <source>%n join(s) of contour lines</source>
+        <translation>
+            <numerusform>%n join of contour lines</numerusform>
+            <numerusform>%n joins of contour lines</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/gui/map/map_editor.cpp" line="10581"/>
         <source>%n tile(s) written</source>
         <translation>
             <numerusform>%n tile written</numerusform>
