@@ -261,9 +261,19 @@ if(Mapper_PACKAGE_PROJ)
 		  "when Mapper_BUILD_PACKAGE and Mapper_PACKAGE_PROJ are enabled."
 		)
 	endif()
+	# foom: the folder may be a link (Homebrew), which a package must not carry
+	# along as a link. The files of PROJ's data package, which a package manager
+	# may have put into the folder too, stay out: the grids of the datum shifts
+	# and what belongs to them, 775 MB in Homebrew's PROJ 9.9, each under its
+	# own licence. Their names begin with a country or region and an agency, but
+	# for six.
+	# PROJ answers without them as it does where they are not installed.
+	get_filename_component(proj_data_real_dir "${PROJ_DATA_DIR}" REALPATH)
 	install(
-	  DIRECTORY "${PROJ_DATA_DIR}"
-	  DESTINATION "${MAPPER_DATA_DESTINATION}")
+	  DIRECTORY "${proj_data_real_dir}/"
+	  DESTINATION "${MAPPER_DATA_DESTINATION}/proj"
+	  REGEX "/[a-z][a-z][a-z]?_[a-z0-9]+_[^/]*$" EXCLUDE
+	  REGEX "/(DK|FO|ISL|NKG|README[.]DATA|copyright_and_licenses[.]csv)$" EXCLUDE)
 	list(APPEND MAPPER_LIB_HINTS "${proj_prefix}/bin")
 endif()
 
