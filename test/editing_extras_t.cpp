@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <QtGlobal>
+#include <QtMath>
 #include <QtTest>
 #include <QAction>
 #include <QColor>
@@ -581,8 +582,10 @@ private slots:
 		auto const darkAt = [&editor](double x_mm) {
 			QCoreApplication::processEvents();
 			auto const image = editor.map_widget->grab().toImage();
-			auto const at = editor.map_widget->mapToViewport(MapCoord(x_mm, 0.0)).toPoint();
-			for (int dy = -4; dy <= 4; ++dy)
+			// The picture has the pixels of the screen: two for a unit of the widget on a screen of high resolution.
+			auto const at = (editor.map_widget->mapToViewport(MapCoord(x_mm, 0.0)) * image.devicePixelRatio()).toPoint();
+			auto const reach = qCeil(4 * image.devicePixelRatio());
+			for (int dy = -reach; dy <= reach; ++dy)
 			{
 				if (image.valid(at.x(), at.y() + dy) && qGray(image.pixel(at.x(), at.y() + dy)) < 128)
 					return true;
