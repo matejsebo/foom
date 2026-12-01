@@ -104,25 +104,31 @@ double slopeFactor(double m)
 }
 
 
-double sideSlopeFactor(double angle_to_fall_line)
+double sideSlopeFactor(double ux, double uy, double gx, double gy)
 {
-	// At the headings 0, atan(1/2), 45 degrees, atan(2) and 90 degrees to the fall line; joined by straight lines.
-	auto const quarter = 2 * std::atan(1.0);
-	auto const narrow = std::atan(0.5);
-	auto const wide = std::atan(2.0);
-	auto const angle = std::max(0.0, std::min(std::abs(angle_to_fall_line), quarter));
-	if (angle <= narrow)
-		return angle / narrow / 3.0;
-	if (angle <= wide)
-		return 1.0 / 3.0;
-	return 1.0 / 3.0 + (angle - wide) / (quarter - wide) * 2.0 / 3.0;
+	// The nearest of the eight directions, counted from 0 to 7.
+	auto const eighth = std::atan(1.0);
+	auto const direction = [eighth](double x, double y) {
+		return int(std::lround(std::atan2(y, x) / eighth)) & 7;
+	};
+	// Up and down are one, and so are left and right: 0, 45 or 90 degrees between the two.
+	switch ((direction(ux, uy) - direction(gx, gy)) & 3)
+	{
+	case 0:
+		return 0.0;
+	case 2:
+		return 1.0;
+	default:
+		return 0.35355339059327373;  // the cube of the sine of 45 degrees
+	}
 }
 
-double sideSlopeExtra(double slope, double angle_to_fall_line)
+double sideSlopeExtra(double ux, double uy, double gx, double gy)
 {
-	if (!(slope > 0.0))
+	auto const slope = std::hypot(gx, gy);
+	if (!(slope > 0.0) || (ux == 0.0 && uy == 0.0))
 		return 0.0;
-	return 5.0 * slope * slope * slope * sideSlopeFactor(angle_to_fall_line);
+	return 5.0 * slope * slope * slope * sideSlopeFactor(ux, uy, gx, gy);
 }
 
 double edgeSlopeFactor(double gx, double gy, double ux, double uy, double edge_m, double cell_m)
@@ -266,12 +272,7 @@ struct RouteSearch::Data
 			return 0.0;
 		auto const gx = (ax + bx) / 2;
 		auto const gy = (ay + by) / 2;
-		auto const slope = std::hypot(gx, gy);
-		if (slope <= 0.0)
-			return 0.0;
-		auto const along = std::abs(step.dx * gx + step.dy * gy) / (std::hypot(double(step.dx), double(step.dy)) * slope);
-		auto const angle = std::acos(std::min(1.0, along));
-		return step.length * pixel_m * pace * sideSlopeExtra(slope, angle) * off_path / 2;
+		return step.length * pixel_m * pace * sideSlopeExtra(step.dx, step.dy, gx, gy) * off_path / 2;
 	}
 	
 	/// The time of a step from a pixel, in s; negative when the step cannot be made.

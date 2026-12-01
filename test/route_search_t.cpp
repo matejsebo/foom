@@ -289,18 +289,38 @@ void RouteSearchTest::slopeTest()
 /// Accept (1) to (5) of "the extra time across a slope"
 void RouteSearchTest::sideSlopeTest()
 {
+	// The part of the full extra, by the heading of the step and the direction in which the ground rises,
+	// both in degrees: each is taken to the nearest of the eight directions, 45 degrees apart.
 	auto const degree = std::atan(1.0) / 45.0;
-	auto const narrow = std::atan(0.5);
-	auto const wide = std::atan(2.0);
-	QCOMPARE(sideSlopeFactor(0.0), 0.0);
-	QVERIFY(std::abs(sideSlopeFactor(narrow) - 1.0 / 3.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeFactor(45 * degree) - 1.0 / 3.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeFactor(wide) - 1.0 / 3.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeFactor(90 * degree) - 1.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeFactor((wide + 90 * degree) / 2) - 2.0 / 3.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeFactor(narrow / 2) - 1.0 / 6.0) < 1e-9);
-	QVERIFY(std::abs(sideSlopeExtra(0.18, 90 * degree) - 0.02916) < 1e-6);
-	QCOMPARE(sideSlopeExtra(0.0, 90 * degree), 0.0);
+	auto const part = [degree](double heading, double rise) {
+		return sideSlopeFactor(std::cos(heading * degree), std::sin(heading * degree), std::cos(rise * degree), std::sin(rise * degree));
+	};
+	auto const oblique = std::pow(std::sqrt(0.5), 3);  // the cube of the sine of 45 degrees
+	QCOMPARE(part(0, 0), 0.0);
+	QCOMPARE(part(0, 22), 0.0);
+	QVERIFY(std::abs(part(0, 23) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(0, 45) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(0, 67) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(0, 68) - 1.0) < 1e-9);
+	QVERIFY(std::abs(part(0, 90) - 1.0) < 1e-9);
+	// Up and down, left and right alike.
+	QVERIFY(std::abs(part(0, 135) - oblique) < 1e-9);
+	QCOMPARE(part(0, 180), 0.0);
+	QVERIFY(std::abs(part(0, 270) - 1.0) < 1e-9);
+	QVERIFY(std::abs(part(180, 315) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(90, 0) - 1.0) < 1e-9);
+	// A step of two pixels and one, at 26.6 degrees, counts as a diagonal one.
+	auto const knight = std::atan(0.5) / degree;
+	QCOMPARE(part(knight, 45), 0.0);
+	QCOMPARE(part(knight, 30), 0.0);
+	QVERIFY(std::abs(part(knight, 0) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(knight, 90) - oblique) < 1e-9);
+	QVERIFY(std::abs(part(knight, 135) - 1.0) < 1e-9);
+	// The extra: 5 times the cube of the slope, times the part.
+	QVERIFY(std::abs(sideSlopeExtra(0.0, 1.0, 0.18, 0.0) - 0.02916) < 1e-6);
+	QVERIFY(std::abs(sideSlopeExtra(1.0, 1.0, 0.18, 0.0) - 0.02916 * oblique) < 1e-6);
+	QCOMPARE(sideSlopeExtra(1.0, 0.0, 0.18, 0.0), 0.0);
+	QCOMPARE(sideSlopeExtra(0.0, 1.0, 0.0, 0.0), 0.0);
 	
 	Map map;
 	map.setScaleDenominator(10000);

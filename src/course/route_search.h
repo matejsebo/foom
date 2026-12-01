@@ -48,19 +48,22 @@ namespace OpenOrienteering {
 double slopeFactor(double gradient);
 
 /**
- * Which part of the full extra time across a slope a step has at this
- * angle to the fall line, in radians: 0 straight up or down, 1/3 from
- * atan(1/2) to atan(2), 1 along the contour, and straight lines between.
- * See "Route analysis: the extra time across a slope".
+ * Which part of the full extra time across a slope a step has, by its
+ * direction (ux, uy) and the gradient of the ground (gx, gy), neither of
+ * which needs to have the length 1. Each of the two is taken to the
+ * nearest of the eight directions which are 45 degrees apart, and the
+ * part is the cube of the sine of the angle between these: 0 straight up
+ * or down, 0.354 obliquely, 1 along the contour.
+ * See "The extra time across a slope: the eight directions".
  */
-double sideSlopeFactor(double angle_to_fall_line);
+double sideSlopeFactor(double ux, double uy, double gx, double gy);
 
 /**
  * The extra time across a slope per m of horizontal length, in units of
- * the pace: 5.0 times the cube of the slope of the terrain times
- * sideSlopeFactor() of the angle.
+ * the pace: 5.0 times the cube of the slope of the terrain, which is the
+ * length of the gradient, times sideSlopeFactor().
  */
-double sideSlopeExtra(double slope, double angle_to_fall_line);
+double sideSlopeExtra(double ux, double uy, double gx, double gy);
 
 /**
  * The slope factor which an edge has on the average over
