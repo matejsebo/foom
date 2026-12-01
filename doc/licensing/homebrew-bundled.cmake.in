@@ -1,0 +1,249 @@
+#
+#    Copyright 2026 Matej Šebo
+#    
+#    This file is part of FOOM.
+# 
+#    FOOM is free software: you can redistribute it and/or modify
+#    it under the terms of the GNU General Public License as published by
+#    the Free Software Foundation, either version 3 of the License, or
+#    (at your option) any later version.
+# 
+#    FOOM is distributed in the hope that it will be useful,
+#    but WITHOUT ANY WARRANTY; without even the implied warranty of
+#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#    GNU General Public License for more details.
+# 
+#    You should have received a copy of the GNU General Public License
+#    along with FOOM.  If not, see <http://www.gnu.org/licenses/>.
+
+
+# Runs when the package is put together, after the libraries were bundled
+# and before the bundle is signed. For every bundled library, plug-in and
+# program which is not FOOM's own: the formula of Homebrew it comes from,
+# that formula's version and licence, and the licence files which Homebrew
+# installed with it. A bundled file of no formula, or a formula without a
+# licence or without a notice, stops the packaging: nothing is handed out
+# without its notice.
+
+set(prefix  "@homebrew_prefix@")
+set(cellar  "@homebrew_cellar@")
+set(root    "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+set(about   "${root}/@MAPPER_ABOUT_DESTINATION@")
+set(own     "FOOM" "foom-cli")
+
+set(runtime_destination "/@MAPPER_RUNTIME_DESTINATION@")
+if(runtime_destination STREQUAL "/.")
+	set(runtime_destination "")
+endif()
+set(bundle "${root}${runtime_destination}/FOOM.app")
+
+# Formulas which bring no licence file in their own folder, and where their notice is taken from:
+#   head:    the comments at the head of a file of the formula, which hold its notice
+#   common:  the text of the licence which the formula names, from another formula of Homebrew
+set(supplement_cfitsio  "head:include/fitsio.h")
+set(supplement_sqlite   "head:include/sqlite3.h")
+set(supplement_boost    "common:BSL-1.0")
+set(supplement_nspr     "common:MPL-2.0")
+set(supplement_nss      "common:MPL-2.0")
+set(common_BSL-1.0  "cgal/LICENSE.BSL")
+set(common_MPL-2.0  "eigen/COPYING.MPL2")
+
+# The files of a formula's folder which are its licence: by the usual names, or named as a licence is.
+set(licence_names  "^(LICEN[SC]E|COPYING|COPYRIGHT|NOTICE|UNLICEN[SC]E|PATENTS)")
+set(licence_ids    "^(AGPL|GPL|LGPL|MPL|APACHE|BSD|MIT|BSL|ISC|CC0|ZLIB|EPL|UNICODE)[-A-Z0-9.+]*\\.TXT$")
+
+# A browser shows a text file by its ending.
+function(as_text_file var name)
+	string(TOLOWER "${name}" lower)
+	if(NOT lower MATCHES "\\.(txt|html|md)$")
+		set(name "${name}.txt")
+	endif()
+	set(${var} "${name}" PARENT_SCOPE)
+endfunction()
+
+function(copy_notice source target)
+	get_filename_component(folder "${target}" DIRECTORY)
+	file(MAKE_DIRECTORY "${folder}")
+	file(COPY_FILE "${source}" "${target}")
+	file(CHMOD "${target}" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
+endfunction()
+
+
+# The formulas of the bundled files
+file(GLOB libraries "${bundle}/Contents/Frameworks/*")
+file(GLOB_RECURSE plugins LIST_DIRECTORIES false "${bundle}/Contents/PlugIns/*.dylib")
+file(GLOB programs LIST_DIRECTORIES false "${bundle}/Contents/MacOS/*")
+string(LENGTH "${cellar}/" cellar_length)
+set(formulas )
+set(unknown )
+set(checked 0)
+foreach(item ${libraries} ${plugins} ${programs})
+	get_filename_component(name "${item}" NAME)
+	if(IS_SYMLINK "${item}" OR name IN_LIST own)
+		continue()
+	endif()
+	file(GLOB hits
+	  "${cellar}/*/*/lib/${name}"
+	  "${cellar}/*/*/lib/*/${name}"
+	  "${cellar}/*/*/libexec/lib/${name}"
+	  "${cellar}/*/*/plugins/*/${name}"
+	  "${cellar}/*/*/libexec/*.app/Contents/MacOS/${name}"
+	)
+	set(found )
+	foreach(hit ${hits})
+		string(SUBSTRING "${hit}" ${cellar_length} -1 hit)
+		string(REGEX REPLACE "/.*$" "" hit "${hit}")
+		list(APPEND found "${hit}")
+	endforeach()
+	list(REMOVE_DUPLICATES found)
+	list(LENGTH found count)
+	if(count EQUAL 1)
+		list(APPEND formulas ${found})
+	elseif(count EQUAL 0)
+		list(APPEND unknown "${name}")
+	else()
+		string(REPLACE ";" ", " found "${found}")
+		list(APPEND unknown "${name} (in ${found})")
+	endif()
+	math(EXPR checked "${checked} + 1")
+endforeach()
+if(unknown)
+	string(REPLACE ";" "\n  " unknown "${unknown}")
+	message(FATAL_ERROR "Bundled, but not found in one formula of ${cellar}:\n  ${unknown}")
+endif()
+if(NOT formulas)
+	message(FATAL_ERROR "No bundled library was found in ${bundle}")
+endif()
+list(REMOVE_DUPLICATES formulas)
+list(SORT formulas)
+
+
+set(items )
+set(without )
+set(count 0)
+foreach(formula ${formulas})
+	# The folder of the version which is in use
+	get_filename_component(keg "${prefix}/opt/${formula}" REALPATH)
+	if(NOT IS_DIRECTORY "${keg}")
+		message(FATAL_ERROR "The formula ${formula} has no folder ${prefix}/opt/${formula}")
+	endif()
+	get_filename_component(version "${keg}" NAME)
+
+	# The licence as Homebrew states it for this folder
+	if(NOT EXISTS "${keg}/sbom.spdx.json")
+		message(FATAL_ERROR "The formula ${formula} has no sbom.spdx.json, which names its licence")
+	endif()
+	file(READ "${keg}/sbom.spdx.json" sbom)
+	string(JSON packages ERROR_VARIABLE error LENGTH "${sbom}" packages)
+	set(licence )
+	if(NOT error)
+		math(EXPR last "${packages} - 1")
+		foreach(index RANGE ${last})
+			string(JSON package_name ERROR_VARIABLE error GET "${sbom}" packages ${index} name)
+			string(JSON package_id ERROR_VARIABLE error GET "${sbom}" packages ${index} SPDXID)
+			if(package_name STREQUAL formula AND package_id MATCHES "^SPDXRef-Archive-")
+				string(JSON licence ERROR_VARIABLE error GET "${sbom}" packages ${index} licenseConcluded)
+				break()
+			endif()
+		endforeach()
+	endif()
+	if(licence STREQUAL "" OR licence STREQUAL "NOASSERTION" OR licence STREQUAL "NONE" OR licence MATCHES "NOTFOUND$")
+		message(FATAL_ERROR "The formula ${formula} names no licence")
+	endif()
+
+	set(links )
+	file(GLOB files LIST_DIRECTORIES false "${keg}/*")
+	foreach(file ${files})
+		get_filename_component(label "${file}" NAME)
+		string(TOUPPER "${label}" upper)
+		if(NOT upper MATCHES "${licence_names}" AND NOT upper MATCHES "${licence_ids}")
+			continue()
+		endif()
+		as_text_file(relative "${label}")
+		copy_notice("${file}" "${about}/3rd-party/${formula}/${relative}")
+		list(APPEND links "<a href=\"3rd-party/${formula}/${relative}\">${label}</a>")
+	endforeach()
+	if(NOT links)
+		string(MAKE_C_IDENTIFIER "${formula}" key)
+		foreach(entry ${supplement_${key}})
+			string(REGEX MATCH "^([a-z]+):(.*)$" unused "${entry}")
+			set(kind "${CMAKE_MATCH_1}")
+			set(what "${CMAKE_MATCH_2}")
+			if(kind STREQUAL "head")
+				set(file "${keg}/${what}")
+				if(NOT EXISTS "${file}")
+					message(FATAL_ERROR "The notice of ${formula} (${entry}) was not found")
+				endif()
+				# The comments before the first line for the preprocessor
+				file(READ "${file}" text)
+				string(FIND "${text}" "\n#" end)
+				if(end LESS 1)
+					message(FATAL_ERROR "The notice of ${formula} (${entry}) has no head")
+				endif()
+				string(SUBSTRING "${text}" 0 ${end} text)
+				get_filename_component(label "${what}" NAME)
+				set(target "3rd-party/${formula}/${label}.txt")
+				file(WRITE "${about}/${target}" "${text}\n")
+				set(label "the head of ${label}")
+			elseif(kind STREQUAL "common")
+				set(file "${prefix}/opt/${common_${what}}")
+				if(NOT EXISTS "${file}")
+					message(FATAL_ERROR "The notice of ${formula} (${entry}) was not found: ${file}")
+				endif()
+				set(label "${what}")
+				set(target "common-licenses/${what}.txt")
+				copy_notice("${file}" "${about}/${target}")
+			else()
+				message(FATAL_ERROR "The notice of ${formula}: unknown kind in ${entry}")
+			endif()
+			list(APPEND links "<a href=\"${target}\">${label}</a>")
+		endforeach()
+	endif()
+	if(NOT links)
+		list(APPEND without "${formula} (${licence})")
+	endif()
+	string(REPLACE ";" ", " links "${links}")
+	string(REPLACE "&" "&amp;" licence "${licence}")
+	list(APPEND items "  <li>${formula} ${version} (${licence}): ${links}</li>")
+	math(EXPR count "${count} + 1")
+endforeach()
+if(without)
+	string(REPLACE ";" "\n  " without "${without}")
+	message(FATAL_ERROR "These bundled formulas bring no licence file, and none is named for them in homebrew-bundled.cmake.in:\n  ${without}")
+endif()
+string(REPLACE ";" "\n" items "${items}")
+
+file(WRITE "${about}/bundled-libraries.html" "\
+<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<!DOCTYPE html>
+<html lang=\"en_US\">
+<head>
+  <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />
+  <title>Libraries in this package | FOOM</title>
+  <style>
+    body { font-family: Arial, Helvetica; }
+    h1   { font-size: 200%; }
+  </style>
+</head>
+<body>
+<h1>Libraries which this package brings along</h1>
+<p>
+  This package holds the libraries below as Homebrew builds them. They are
+  changed in this only: the names by which they find each other are those
+  of this package, the local symbols of Qt's plug-ins and of the help viewer
+  are taken out, and each is signed anew. Each is under its own licence,
+  which is named here as its formula of Homebrew names it, with the licence
+  files which Homebrew installed with it. The sources of every formula are
+  named at
+  <a href=\"https://formulae.brew.sh/\">https://formulae.brew.sh/</a>.
+</p>
+<ul>
+${items}
+</ul>
+<p>
+  <a href=\"licensing.html\">Back to the licensing page</a>
+</p>
+</body>
+</html>
+")
+message(STATUS "Licences of ${count} bundled Homebrew formulas (${checked} files): ${about}/bundled-libraries.html")

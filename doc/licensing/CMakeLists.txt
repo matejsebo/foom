@@ -36,6 +36,21 @@ endforeach()
 if(MINGW AND DEFINED ENV{MSYSTEM_PREFIX} AND (Mapper_PACKAGE_QT OR Mapper_PACKAGE_GDAL OR Mapper_PACKAGE_PROJ))
 	# foom: a package which bundles the libraries of MSYS2 lists them with their licences
 	set(default_provider msys2)
+elseif(APPLE AND (Mapper_PACKAGE_QT OR Mapper_PACKAGE_GDAL OR Mapper_PACKAGE_PROJ))
+	# foom: a package which bundles the libraries of Homebrew lists them with their licences
+	set(default_provider OFF)
+	find_program(HOMEBREW_EXECUTABLE NAMES brew)
+	if(HOMEBREW_EXECUTABLE)
+		execute_process(
+		  COMMAND "${HOMEBREW_EXECUTABLE}" --prefix
+		  OUTPUT_VARIABLE homebrew_prefix
+		  OUTPUT_STRIP_TRAILING_WHITESPACE
+		)
+		string(FIND "${Qt5Core_DIR}" "${homebrew_prefix}/" homebrew_qt)
+		if(homebrew_qt EQUAL 0)
+			set(default_provider homebrew)
+		endif()
+	endif()
 elseif(ANDROID OR APPLE OR WIN32)
 	set(default_provider OFF)
 elseif(UNIX)
