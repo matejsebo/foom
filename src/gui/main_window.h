@@ -140,6 +140,13 @@ public:
 	 * It no file is open or the format is unknown, returns nullptr.
 	 */
 	const FileFormat* currentFormat() const { return current_format; }
+
+	/**
+	 * foom: The file type which "Save as" proposes: that of the file as it
+	 * is, where that type can be chosen, and for a map from an OCD file the
+	 * OCD version it came with. nullptr leaves the first type of the list.
+	 */
+	const FileFormat* proposedSaveAsFormat() const;
 	
 	
 	

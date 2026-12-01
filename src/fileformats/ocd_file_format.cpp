@@ -25,10 +25,13 @@
 // IWYU pragma: no_include <algorithm>
 #include <memory>
 
+#include <QVariant>
 #include <QtGlobal>
 #include <QFlags>
 #include <QString>
 
+#include "core/map.h"
+#include "fileformats/file_format_registry.h"
 #include "fileformats/file_import_export.h"
 #include "fileformats/ocd_file_export.h"
 #include "fileformats/ocd_file_import.h"
@@ -96,6 +99,26 @@ const char* OcdFileFormat::idForVersion(quint16 version)
 		return "OCD2018";
 	default:
 		qFatal("Unsupported OCD version");
+	}
+}
+
+
+// static
+const FileFormat* OcdFileFormat::saveAsFormatFor(const Map* map)
+{
+	if (!map)
+		return nullptr;
+	switch (auto const version = map->property(versionProperty()).toInt())
+	{
+	case 8:
+	case 9:
+	case 10:
+	case 11:
+	case 12:
+	case 2018:
+		return FileFormats.findFormat(idForVersion(quint16(version)));
+	default:
+		return nullptr;
 	}
 }
 

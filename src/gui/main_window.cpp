@@ -55,6 +55,7 @@
 #include "core/symbols/symbol.h"
 #include "fileformats/file_format.h"
 #include "fileformats/file_format_registry.h"
+#include "fileformats/ocd_file_format.h"  // foom
 #include "fileformats/file_import_export.h"
 #include "gui/about_dialog.h"
 #include "gui/autosave_dialog.h"
@@ -1384,6 +1385,20 @@ void MainWindow::showMessageBox(QWidget* parent, const QString& title, const QSt
 
 
 
+// foom
+const FileFormat* MainWindow::proposedSaveAsFormat() const
+{
+	if (!current_format)
+		return nullptr;
+	if (current_format->supportsFileSaveAs())
+		return current_format;
+	// An OCD file is opened by a format which reads every version and cannot be chosen for writing.
+	auto const* editor = qobject_cast<const MapEditorController*>(controller);
+	if (editor && dynamic_cast<const OcdFileFormat*>(current_format))
+		return OcdFileFormat::saveAsFormatFor(editor->getMap());
+	return nullptr;
+}
+
 bool MainWindow::showSaveAsDialog()
 {
 	if (!controller)
@@ -1413,6 +1428,8 @@ bool MainWindow::showSaveAsDialog()
 	}
 	
 	QString filter; // will be set to the selected filter by QFileDialog
+	if (auto const* proposed = proposedSaveAsFormat())
+		filter = proposed->filter();  // foom: the type of the file as it is
 	QString path = FileDialog::getSaveFileName(this, tr("Save file"), save_directory, filters, &filter);
 	
 	// On Windows, when the user enters "sample", we get "sample.omap *.xmap".

@@ -83,6 +83,13 @@ public:
 	
 	/// The name of the property where the importer can record the imported version.
 	static constexpr const char* versionProperty() { return "OcdFileFormat::version"; }
+
+	/**
+	 * foom: The format which "Save as" proposes for a map which was read from
+	 * an OCD file: that of the version which the file had, when FOOM writes
+	 * that version, else nullptr.
+	 */
+	static const FileFormat* saveAsFormatFor(const Map* map);
 	
 	/// A special value which indicates the usage of an auto-detected (or default) version.
 	static constexpr quint16 autoDeterminedVersion() { return 0; }

@@ -41,6 +41,7 @@
 #include "fileformats/file_format.h"
 #include "fileformats/file_format_registry.h"
 #include "fileformats/file_import_export.h"
+#include "fileformats/ocd_file_format.h"
 #include "fileformats/xml_file_format.h"
 
 using namespace OpenOrienteering;
@@ -145,7 +146,8 @@ const MapColor* colorOf(const Map& map, int symbol_number)
 
 
 /**
- * @test The colour table which is written to OCD files.
+ * @test The colour table which is written to OCD files, and the version of
+ * an OCD file which "Save as" proposes.
  *
  * See the design notes, "The colour table written to OCD files".
  */
@@ -309,6 +311,42 @@ private slots:
 		keep(clash, 55, 40);
 		QCOMPARE(namesAnd(writeOcd(clash), 'n'), QStringList({ QStringLiteral("Alder n54"), QStringLiteral("Birch n55"),
 		                                                        QStringLiteral("Thorn n9"), QStringLiteral("All printing colors n0") }));
+	}
+
+	/// "Save as" proposes the version which the file of the map had.
+	void saveAsFormat()
+	{
+		Map map;
+		map.setScaleDenominator(10000);
+		addLine(map, 101, addColor(map, "Alder", { 0.0f, 0.0f, 0.0f, 1.0f }));
+		// A map which never was an OCD file has none.
+		QVERIFY(!OcdFileFormat::saveAsFormatFor(&map));
+		QVERIFY(!OcdFileFormat::saveAsFormatFor(nullptr));
+		for (auto const* id : { "OCD2018", "OCD12", "OCD9" })
+		{
+			auto const* format = FileFormats.findFormat(id);
+			QVERIFY2(format, id);
+			QVERIFY2(format->supportsFileSaveAs(), id);
+			QBuffer buffer;
+			QVERIFY(buffer.open(QIODevice::ReadWrite));
+			{
+				auto exporter = format->makeExporter({}, &map, nullptr);
+				exporter->setDevice(&buffer);
+				QVERIFY2(exporter->doExport(), id);
+			}
+			// Read by the format which reads every version, as a file is opened.
+			auto const* reader = FileFormats.findFormat("OCD");
+			QVERIFY(reader);
+			QVERIFY(!reader->supportsFileSaveAs());
+			Map loaded;
+			QBuffer written;
+			written.setData(buffer.data());
+			QVERIFY(written.open(QIODevice::ReadOnly));
+			auto importer = reader->makeImporter({}, &loaded, nullptr);
+			importer->setDevice(&written);
+			QVERIFY2(importer->doImport(), id);
+			QVERIFY2(OcdFileFormat::saveAsFormatFor(&loaded) == format, id);
+		}
 	}
 };
 
