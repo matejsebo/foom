@@ -666,7 +666,7 @@ CourseSymbolsReport addCourseSymbols(Map& map, const QString& symbol_set_path)
 		auto const* symbol = set.getSymbol(i);
 		if (ours.count(symbol) == 0)
 			continue;
-		if (auto* existing = symbolWithNumber(map, *symbol))
+		if (symbolWithNumber(map, *symbol))
 		{
 			++report.taken;
 			continue;
