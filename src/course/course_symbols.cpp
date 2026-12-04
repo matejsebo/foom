@@ -531,6 +531,74 @@ Symbol* symbolWithNumber(Map& map, const Symbol& symbol)
 }
 
 
+/// The symbol of a map whose number is the plain number given, or nullptr.
+Symbol* symbolNumbered(Map& map, int number)
+{
+	for (int i = 0; i < map.getNumSymbols(); ++i)
+	{
+		auto* symbol = map.getSymbol(i);
+		if (symbol->getNumberComponent(0) == number && symbol->getNumberComponent(1) <= 0 && symbol->getNumberComponent(2) <= 0)
+			return symbol;
+	}
+	return nullptr;
+}
+
+/// Whether a symbol of the map has the course role.
+bool hasRole(const Map& map, Symbol::CourseRole role)
+{
+	for (int i = 0; i < map.getNumSymbols(); ++i)
+	{
+		if (map.getSymbol(i)->courseRole() == role)
+			return true;
+	}
+	return false;
+}
+
+/**
+ * Gives the start, the control, the finish and the marked route of the map's own
+ * symbol set their course roles; without them nothing could be composed with them.
+ * ISOM 2017 has the control at 703 and the marked route at 707. The older numbering,
+ * which upstream's course design set has, puts the control at 702, the control number
+ * at 703 and the marked route at 705; its 707 is a boundary. The map's 703 tells
+ * which one it has: a point is the control, anything else the control number.
+ * Returns the number of symbols which were given a role.
+ */
+int giveOwnRoles(Map& map)
+{
+	struct Own
+	{
+		int number;
+		Symbol::Type type;
+		Symbol::CourseRole role;
+	};
+	auto const* number_702 = symbolNumbered(map, 702);
+	auto const* number_703 = symbolNumbered(map, 703);
+	auto const older = number_703 && number_703->getType() != Symbol::Point
+	                   && number_702 && number_702->getType() == Symbol::Point;
+	Own const own[] = {
+		{ 701, Symbol::Point, Symbol::CourseStart },
+		{ older ? 702 : 703, Symbol::Point, Symbol::CourseControl },
+		{ 706, Symbol::Point, Symbol::CourseFinish },
+		{ older ? 705 : 707, Symbol::Line, Symbol::CourseMarkedRoute },
+	};
+	
+	auto given = 0;
+	for (auto const& candidate : own)
+	{
+		auto* symbol = symbolNumbered(map, candidate.number);
+		if (symbol && symbol->getType() == candidate.type && symbol->courseRole() == Symbol::NoCourseRole
+		    && !hasRole(map, candidate.role))
+		{
+			symbol->setCourseRole(candidate.role);
+			++given;
+		}
+	}
+	if (given > 0)
+		map.setSymbolsDirty();
+	return given;
+}
+
+
 /// Puts the colours which a map did not have before above those which it had, each group in its order.
 void raiseNewColours(Map& map, const std::vector<const MapColor*>& colours_before)
 {
@@ -574,6 +642,7 @@ CourseSymbolsReport addCourseSymbols(Map& map, const QString& symbol_set_path)
 	if (ours.empty())
 		return report;
 	report.loaded = true;
+	report.roles_given = giveOwnRoles(map);
 	
 	// The symbols go into the map by their numbers.
 	set.sortSymbols(Symbol::lessByNumber);
@@ -587,23 +656,11 @@ CourseSymbolsReport addCourseSymbols(Map& map, const QString& symbol_set_path)
 		if (auto* existing = symbolWithNumber(map, *symbol))
 		{
 			++report.taken;
-			// The start, the control, the finish and the marked route of the map's own set are what
-			// ours are; without the role nothing could be composed with them.
-			auto const role = symbol->courseRole();
-			auto const is_object_role = role == Symbol::CourseStart || role == Symbol::CourseControl
-			                            || role == Symbol::CourseFinish || role == Symbol::CourseMarkedRoute;
-			if (is_object_role && existing->courseRole() == Symbol::NoCourseRole && existing->getType() == symbol->getType())
-			{
-				existing->setCourseRole(role);
-				++report.roles_given;
-			}
 			continue;
 		}
 		filter[std::size_t(i)] = true;
 		++wanted;
 	}
-	if (report.roles_given > 0)
-		map.setSymbolsDirty();
 	if (wanted == 0)
 		return report;
 	

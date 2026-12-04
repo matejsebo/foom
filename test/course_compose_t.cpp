@@ -252,6 +252,7 @@ private slots:
 	void insertModeTest();
 	void removeAtTest();
 	void refusedTest();
+	void olderNumbersTest();
 	void dialogTest();
 	void editorTest();
 	void markerTest();
@@ -724,6 +725,52 @@ void CourseComposeTest::refusedTest()
 		QCOMPARE(result.code, QStringLiteral("F1"));
 		QCOMPARE(itemsOf(map.courseData(), QStringLiteral("A")), QStringLiteral("S1 F1"));
 	}
+}
+
+
+/// A map whose own course symbols are numbered the older way, as upstream's course design
+/// set has them: the control is its 702, its 703 is the control number and its 707 a boundary.
+void CourseComposeTest::olderNumbersTest()
+{
+	Map map;
+	QVERIFY(map.loadFrom(setPath()));
+	auto const numbered = [&map](int number) -> const Symbol* {
+		for (int i = 0; i < map.getNumSymbols(); ++i)
+		{
+			auto const* symbol = map.getSymbol(i);
+			if (symbol->getNumberComponent(0) == number && symbol->getNumberComponent(1) <= 0)
+				return symbol;
+		}
+		return nullptr;
+	};
+	QVERIFY(numbered(702) && numbered(702)->getType() == Symbol::Point);
+	QVERIFY(numbered(703) && numbered(703)->getType() == Symbol::Text);
+	QVERIFY(numbered(707) && numbered(707)->getType() == Symbol::Line);
+	
+	auto const report = addCourseSymbols(map, setPath());
+	QVERIFY(report.loaded);
+	QCOMPARE(report.roles_given, 4);
+	QCOMPARE(numbered(701)->courseRole(), Symbol::CourseStart);
+	QCOMPARE(numbered(702)->courseRole(), Symbol::CourseControl);
+	QCOMPARE(numbered(703)->courseRole(), Symbol::NoCourseRole);
+	QCOMPARE(numbered(705)->courseRole(), Symbol::CourseMarkedRoute);
+	QCOMPARE(numbered(706)->courseRole(), Symbol::CourseFinish);
+	QCOMPARE(numbered(707)->courseRole(), Symbol::NoCourseRole);
+	
+	auto data = map.courseData();
+	QVERIFY(addCourse(data, QStringLiteral("A")));
+	changeCourseData(map, data);
+	CourseComposer composer(map);
+	composeA(composer);
+	QCOMPARE(itemsOf(map.courseData(), QStringLiteral("A")), QStringLiteral("S1 31 32 F1"));
+	QCOMPARE(mapObjectOf(map, QStringLiteral("31"))->getSymbol(), numbered(702));
+	
+	// Controls go into a leg as well.
+	QCOMPARE(composer.click(MapCoordF(40.0, 10.0), reach).outcome, CourseComposer::InsertModeBegun);
+	auto const result = composer.click(MapCoordF(40.0, 25.0), reach);
+	QCOMPARE(result.outcome, CourseComposer::Inserted);
+	QCOMPARE(result.code, QStringLiteral("33"));
+	QCOMPARE(itemsOf(map.courseData(), QStringLiteral("A")), QStringLiteral("S1 31 33 32 F1"));
 }
 
 
