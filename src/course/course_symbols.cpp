@@ -561,6 +561,7 @@ bool hasRole(const Map& map, Symbol::CourseRole role)
  * which upstream's course design set has, puts the control at 702, the control number
  * at 703 and the marked route at 705; its 707 is a boundary. The map's 703 tells
  * which one it has: a point is the control, anything else the control number.
+ * A boundary 707 which has the role of the marked route in such a map gives it to 705.
  * Returns the number of symbols which were given a role.
  */
 int giveOwnRoles(Map& map)
@@ -583,6 +584,18 @@ int giveOwnRoles(Map& map)
 	};
 	
 	auto given = 0;
+	if (older)
+	{
+		// The boundary 707 of such a map was given the role of the marked route before the
+		// numbering was told apart; it goes to the marked route 705.
+		auto* boundary = symbolNumbered(map, 707);
+		auto const* route = symbolNumbered(map, 705);
+		if (boundary && boundary->courseRole() == Symbol::CourseMarkedRoute
+		    && route && route->getType() == Symbol::Line && route->courseRole() == Symbol::NoCourseRole)
+		{
+			boundary->setCourseRole(Symbol::NoCourseRole);
+		}
+	}
 	for (auto const& candidate : own)
 	{
 		auto* symbol = symbolNumbered(map, candidate.number);

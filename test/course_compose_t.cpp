@@ -746,6 +746,8 @@ void CourseComposeTest::olderNumbersTest()
 	QVERIFY(numbered(702) && numbered(702)->getType() == Symbol::Point);
 	QVERIFY(numbered(703) && numbered(703)->getType() == Symbol::Text);
 	QVERIFY(numbered(707) && numbered(707)->getType() == Symbol::Line);
+	// As an earlier version left such a map: its boundary had the role of the marked route.
+	const_cast<Symbol*>(numbered(707))->setCourseRole(Symbol::CourseMarkedRoute);
 	
 	auto const report = addCourseSymbols(map, setPath());
 	QVERIFY(report.loaded);
