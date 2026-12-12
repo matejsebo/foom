@@ -102,13 +102,14 @@ QRectF fieldArea()
 }
 
 /**
- * Forest of 20 by 10 mm at 1:10,000 with a building
- * from (8, 3) to (12, 7); with course objects, the start S1 at (2, 5), the
+ * Forest of 20 by 10 mm at 1:20,000 with a building
+ * from (8, 3) to (12, 7), 80 m wide, so that the ways around it are more
+ * than 45 m apart; with course objects, the start S1 at (2, 5), the
  * control 31 at (18, 5) and the finish F1 at (18, 9), and the course A.
  */
 void fillMap(Map& map, bool with_course)
 {
-	map.setScaleDenominator(10000);
+	map.setScaleDenominator(20000);
 	auto* building = addSymbol<AreaSymbol>(map, 521);
 	// The forest of 405, drawn, gives the rasters their extent; it is as fast as bare paper.
 	addArea(map, addSymbol<AreaSymbol>(map, 405), QRectF(0.0, 0.0, 20.0, 10.0));
@@ -237,7 +238,7 @@ void RouteAlternativesTest::twoWaysTest()
 	Map map;
 	fillMap(map, false);
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, fieldArea());
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	auto const from = MapCoordF(2.0, 5.0);
 	auto const to = MapCoordF(18.0, 5.0);
 	auto const fastest = search.fastest(from, to);
@@ -283,7 +284,7 @@ void RouteAlternativesTest::oneWayTest()
 		Map map;
 		fillMap(map, false);
 		auto const terrain = buildRouteTerrain(map, RouteSettings{}, fieldArea());
-		RouteSearch search(terrain, RouteSettings{}, 10000);
+		RouteSearch search(terrain, RouteSettings{}, 20000);
 		auto const from = MapCoordF(2.0, 5.0);
 		auto const to = MapCoordF(18.0, 5.0);
 		auto const fastest = search.fastest(from, to);
@@ -311,7 +312,7 @@ void RouteAlternativesTest::storeTest()
 	Map map;
 	fillMap(map, false);
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, fieldArea());
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	auto const fastest = search.fastest(MapCoordF(2.0, 5.0), MapCoordF(18.0, 5.0));
 
 	StoredRoutes store;
@@ -383,7 +384,7 @@ void RouteAlternativesTest::courseTest()
 	Map map;
 	fillMap(map, true);
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, fieldArea());
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	StoredRoutes store;
 	auto const before = analyseCourseRoutes(map, map.courseData(), QStringLiteral("A"), -1, search, store);
 	QVERIFY(before.analysed);
@@ -487,13 +488,13 @@ void RouteAlternativesTest::openGroundTest()
 namespace {
 
 /**
- * Forest of 30 by 12 mm at 1:10,000. The leg from (1, 6) to (29, 6) runs
+ * Forest of 30 by 12 mm at 1:20,000. The leg from (1, 6) to (29, 6) runs
  * between two walls of buildings from x = 0 to 14, 2 mm apart, and then
  * past a building from (19, 4) to (23, 8).
  */
 void fillSplitMap(Map& map)
 {
-	map.setScaleDenominator(10000);
+	map.setScaleDenominator(20000);
 	auto* building = addSymbol<AreaSymbol>(map, 521);
 	addArea(map, addSymbol<AreaSymbol>(map, 405), QRectF(0.0, 0.0, 30.0, 12.0));
 	addArea(map, building, QRectF(-1.0, -1.0, 15.0, 6.0));
@@ -510,7 +511,7 @@ void RouteAlternativesTest::partialSplitTest()
 	Map map;
 	fillSplitMap(map);
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, QRectF(0.0, 0.0, 30.0, 12.0));
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	auto const from = MapCoordF(1.0, 6.0);
 	auto const to = MapCoordF(29.0, 6.0);
 	auto const fastest = search.fastest(from, to);
@@ -519,18 +520,23 @@ void RouteAlternativesTest::partialSplitTest()
 	QCOMPARE(int(choices.alternatives.size()), 1);
 	QCOMPARE(int(choices.splits.size()), 1);
 	auto const& split = choices.splits.front();
-	// The routes share the way between the walls, 130 m long and 20 m wide, and part near its end.
-	QVERIFY2(split.from_m >= 100.0, qPrintable(QString::number(split.from_m)));
+	// The routes share the way between the walls, 260 m long and 40 m wide, and part near its end.
+	QVERIFY2(split.from_m >= 200.0, qPrintable(QString::number(split.from_m)));
 	QVERIFY2(split.to_m <= fastest.length_m, qPrintable(QString::number(split.to_m)));
 	QVERIFY(!split.whole);
 	QCOMPARE(split.options, std::vector<int>{ 0 });
 	QVERIFY(split.through_blocked);
 	// The alternative passes the building on the other side, and keeps to the fastest route between the walls.
 	auto const side = [](const std::vector<MapCoordF>& route) {
-		for (auto const& point : route)
+		for (std::size_t i = 1; i < route.size(); ++i)
 		{
-			if (point.x() >= 19.0 && point.x() <= 23.0)
-				return point.y() < 6.0 ? -1 : 1;
+			for (int k = 0; k <= 20; ++k)
+			{
+				auto const x = route[i - 1].x() + k / 20.0 * (route[i].x() - route[i - 1].x());
+				auto const y = route[i - 1].y() + k / 20.0 * (route[i].y() - route[i - 1].y());
+				if (x >= 19.0 && x <= 23.0)
+					return y < 6.0 ? -1 : 1;
+			}
 		}
 		return 0;
 	};
@@ -549,11 +555,11 @@ void RouteAlternativesTest::wholeChoiceTest()
 {
 	// A building along nearly the whole leg: the routes part at the start and meet at the end.
 	Map map;
-	map.setScaleDenominator(10000);
+	map.setScaleDenominator(20000);
 	addArea(map, addSymbol<AreaSymbol>(map, 405), QRectF(0.0, 0.0, 20.0, 10.0));
 	addArea(map, addSymbol<AreaSymbol>(map, 521), QRectF(4.0, 3.5, 12.0, 3.0));
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, QRectF(0.0, 0.0, 20.0, 10.0));
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	auto const from = MapCoordF(2.0, 5.0);
 	auto const to = MapCoordF(18.0, 5.0);
 	auto const fastest = search.fastest(from, to);
@@ -570,7 +576,7 @@ void RouteAlternativesTest::twoSplitsTest()
 {
 	// Forest of 30 by 12 mm: a building in each half, a little below the leg, and between them a gate 2 mm wide in a wall across the leg.
 	Map map;
-	map.setScaleDenominator(10000);
+	map.setScaleDenominator(20000);
 	auto* building = addSymbol<AreaSymbol>(map, 521);
 	addArea(map, addSymbol<AreaSymbol>(map, 405), QRectF(0.0, 0.0, 30.0, 12.0));
 	addArea(map, building, QRectF(5.0, 4.5, 3.0, 4.0));
@@ -578,19 +584,19 @@ void RouteAlternativesTest::twoSplitsTest()
 	addArea(map, building, QRectF(14.0, 7.0, 2.0, 6.0));
 	addArea(map, building, QRectF(22.0, 4.5, 3.0, 4.0));
 	auto const terrain = buildRouteTerrain(map, RouteSettings{}, QRectF(0.0, 0.0, 30.0, 12.0));
-	RouteSearch search(terrain, RouteSettings{}, 10000);
+	RouteSearch search(terrain, RouteSettings{}, 20000);
 	auto const from = MapCoordF(1.0, 6.0);
 	auto const to = MapCoordF(29.0, 6.0);
 	auto const fastest = search.fastest(from, to);
 	auto const choices = search.choices(from, to, fastest, 5);
 	QVERIFY2(choices.alternatives.size() >= 2, qPrintable(QString::number(choices.alternatives.size())));
 	QCOMPARE(int(choices.splits.size()), 2);
-	// The one around the first building, past it before the gate at about 130 m; the other around the second one, beyond the gate.
+	// The one around the first building, past it before the gate at about 260 m; the other around the second one, beyond the gate.
 	auto const& first = choices.splits[0];
 	auto const& second = choices.splits[1];
-	QVERIFY2(first.to_m <= 130.0, qPrintable(QString::number(first.to_m)));
+	QVERIFY2(first.to_m <= 260.0, qPrintable(QString::number(first.to_m)));
 	QVERIFY2(second.from_m >= first.to_m, qPrintable(QString::number(second.from_m)));
-	QVERIFY2(second.to_m >= 220.0, qPrintable(QString::number(second.to_m)));
+	QVERIFY2(second.to_m >= 440.0, qPrintable(QString::number(second.to_m)));
 	QCOMPARE(first.options.size(), std::size_t(1));
 	QCOMPARE(second.options.size(), std::size_t(1));
 	QVERIFY(first.options != second.options);

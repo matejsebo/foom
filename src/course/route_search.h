@@ -124,6 +124,10 @@ struct RouteChoices
 	std::vector<RouteResult> alternatives;
 	/** For every alternative, by how much what lies between it and the other way is slower than it, in s; infinite for what cannot be run. */
 	std::vector<double> prominence;
+	/** For every alternative, how wide what lies between it and the fastest route is across, in m; infinite where it is impassable. */
+	std::vector<double> across_m;
+	/** For every alternative, its time over its own stretch over that of the fastest route; NaN where it is not known. */
+	std::vector<double> local_ratio;
 	/** The places where the routes part, along the fastest route. */
 	std::vector<RouteSplit> splits;
 	/**
@@ -185,7 +189,9 @@ public:
 	 * slower by a margin than both and wide enough: an impassable feature,
 	 * slow ground, a hill. Every such feature gives the best route around
 	 * its other side, which takes at most a quarter longer than the fastest
-	 * route. Two lines across open ground are one way. At most count of
+	 * route, goes at least 45 m from it, takes at most twice as long over its
+	 * own stretch, goes the fastest way near both ends and does not go out
+	 * and back. Two lines across open ground are one way. At most count of
 	 * them, by their time; the splits say where they part from the fastest
 	 * route, and what the route straight across the feature takes.
 	 * See the design notes, "Route analysis: route choices".

@@ -2449,10 +2449,18 @@ QJsonArray routeChoicesJson(const std::vector<LegChoices>& legs)
 			{
 				auto const prominence = leg.choices.prominence[a];
 				// Infinite where what lies between is beyond the reach of the search: at least the rest of the slack then.
-				auto const slack = 0.25 * fastest_s - (leg.choices.alternatives[a].time_s - fastest_s);
+				auto const slack = 0.25 * fastest_s + std::max(2.0, 0.02 * fastest_s) - (leg.choices.alternatives[a].time_s - fastest_s);
 				route.insert(QLatin1String("prominence_s"), std::round((std::isfinite(prominence) ? prominence : slack) * 10) / 10);
 				if (!std::isfinite(prominence))
 					route.insert(QLatin1String("prominence_beyond"), true);
+			}
+			if (a < leg.choices.across_m.size())
+			{
+				auto const across = leg.choices.across_m[a];
+				route.insert(QLatin1String("across_m"), std::isfinite(across) ? QJsonValue(std::round(across * 10) / 10) : QJsonValue(QStringLiteral("impassable")));
+				auto const local = leg.choices.local_ratio[a];
+				if (std::isfinite(local))
+					route.insert(QLatin1String("local_ratio"), std::round(local * 100) / 100);
 			}
 			if (a < leg.alternative_paths.size())
 				route.insert(QLatin1String("path"), pathJson(leg.alternative_paths[a]));

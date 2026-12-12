@@ -211,7 +211,9 @@ The file of `choices` is a list with an object for every leg which was searched 
 the time at each, `[x, y, s]` with x and y in mm of the map; an alternative also has `extra_pct`, how much longer
 it takes than the fastest route, and `prominence_s`, by how much the ground between it and the other way is slower
 than it (`prominence_beyond` true when that ground lies beyond the search, which reaches a quarter beyond the time
-of the fastest route: the number is then the least it is). A split has `from_m` and `to_m`, where the routes leave
+of the fastest route: the number is then the least it is), `across_m`, how wide the slower ground between it and
+the fastest route is across (`impassable` where it cannot be run), and `local_ratio`, its time over its own stretch
+over that of the fastest route over the same stretch. A split has `from_m` and `to_m`, where the routes leave
 the fastest route and where they are past what lies between, in m along it; `whole`; `options`, the numbers of the
 alternatives from 1 on; and `through`, the route straight across, or `blocked` where the straight line crosses
 something impassable. A detour is a place where the fastest route goes around something with no alternative beside

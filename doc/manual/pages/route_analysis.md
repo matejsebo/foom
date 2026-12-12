@@ -170,10 +170,21 @@ chosen course whose fastest routes are kept. A new search replaces the alternati
 Two routes are another way only when something lies between them which is slower than both:
 a building, a fence or a cliff, a thicket, a hill whose flanks are slow to cross.
 Two lines across open ground, or across an even slope, are one way however far apart they run.
-For every such feature the search keeps the best route around its other side,
-if it takes at most a quarter longer than the fastest route; the feature is at least 15 m wide,
-and the ground between the routes is slower than the alternative by 3 s or by a twenty-fifth of the
-time of the fastest route, whichever is more. A leg without a real choice gets none.
+For every such feature the search keeps the best route around its other side, if it is a way a
+runner would weigh:
+
+- it takes at most a quarter longer than the fastest route;
+- the ground between it and the fastest route is slower than it by 2 s, or by a fiftieth of the time of
+  the fastest route, whichever is more, and the feature is at least 15 m wide;
+- it goes at least 45 m from the fastest route somewhere: two lines up the same open slope keep nearer;
+- over its own stretch, from where it leaves the fastest route to where it meets it again, it takes
+  at most twice as long as the fastest route over the same stretch: a loop around a bush beside a road
+  is no choice;
+- near the control and near the start, within 50 m or 15 % of the straight length of the leg,
+  whichever is more, it goes the fastest way there: it does not run past the control and come back to it from behind;
+- it does not go out from a place and come back to it, as into a pocket by a fence.
+
+A leg without a real choice gets none.
 
 An alternative follows the fastest route except where it goes its own way: where the leg splits,
 around one feature. A leg can split more than once: one alternative goes around a building at the

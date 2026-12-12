@@ -71,11 +71,20 @@ constexpr int path_runnability = 93;
 /** An alternative takes at most this times the time of the fastest route. */
 constexpr double choice_slowest = 1.25;
 /** What lies between two ways is slower than both by this share of the time of the fastest route... */
-constexpr double choice_margin_share = 0.04;
+constexpr double choice_margin_share = 0.02;
 /** ...and by at least this many s. */
-constexpr double choice_margin_s = 3.0;
-/** It is at least this wide in m, and the two ways are this far apart somewhere. */
+constexpr double choice_margin_s = 2.0;
+/** It is at least this wide in m, across between the two ways, and the two ways are this far apart somewhere. */
 constexpr double choice_width_m = 15.0;
+/** What lies between two ways is this wide across in m, where it is slower than the alternative by the margin; impassable ground always counts. */
+constexpr double choice_across_m = 0.0;
+/** Within this share of the straight length of the leg of an end, and at least this many m, a route goes the fastest way to it, within the margin. */
+constexpr double choice_end_share = 0.15;
+constexpr double choice_end_m = 50.0;
+/** An alternative goes at least this far from the fastest route somewhere, in m: lines up the same open slope keep nearer. */
+constexpr double choice_swing_m = 45.0;
+/** Over its own stretch an alternative takes at most this times the time of the fastest route over the same stretch. */
+constexpr double choice_local_slowest = 2.0;
 /** A route keeps to another where it is nearer than this in m. */
 constexpr double choice_near_m = 5.0;
 /** When the options share less than this share of the leg, the whole route is the choice. */
@@ -798,18 +807,28 @@ struct Run
 	double own_to;
 	/** Its place farthest from the other. */
 	MapCoordF farthest;
+	/** The most which lies between them across, Separated, in mm. */
+	double across;
+	/** From where it leaves the other to where it meets it again, or comes nearest before the next stretch, in mm along the other. */
+	double whole_from;
+	double whole_to;
 };
 
-/** Whether something lies between two places which keeps two routes apart there. */
-using Separated = std::function<bool(const MapCoordF&, const MapCoordF&)>;
+/**
+ * How much lies between two places which keeps two routes apart there:
+ * the length of the slower ground on the straight line between them, in mm
+ * of the map; infinite where it crosses something impassable, 0 for nothing.
+ */
+using Separated = std::function<double(const MapCoordF&, const MapCoordF&)>;
 
 /**
  * The stretches over which a route keeps away from another by more than
- * near, somewhere by wide, with something between them. Where nothing lies
+ * near, somewhere by wide, with something between them, which is somewhere
+ * wide across too (or impassable). Where nothing lies
  * between them, between two places where something does, the two are
  * stretches of their own, cut where the routes come nearest.
  */
-std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::vector<MapCoordF>& other, double near, double wide, int option, const Separated& separated)
+std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::vector<MapCoordF>& other, double near, double wide, double across_least, int option, const Separated& separated)
 {
 	std::vector<Run> runs;
 	std::vector<Nearest> nearest;
@@ -835,21 +854,28 @@ std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::ve
 		auto const parting = first > 0 ? first - 1 : first;
 		auto const meeting = i < nearest.size() ? i : nearest.size() - 1;
 		// The stretches with something between, and the places where the routes come nearest between two of them.
-		struct Lobe { std::size_t first; std::size_t last; };
+		struct Lobe { std::size_t first; std::size_t last; double across; };
 		std::vector<Lobe> lobes;
 		for (auto k = first; k < i; ++k)
 		{
-			if (!separated(samples[k], nearest[k].place))
+			auto const across = separated(samples[k], nearest[k].place);
+			if (!(across > 0.0))
 				continue;
 			if (!lobes.empty() && lobes.back().last + 1 == k)
+			{
 				lobes.back().last = k;
+				lobes.back().across = std::max(lobes.back().across, across);
+			}
 			else
-				lobes.push_back({ k, k });
+			{
+				lobes.push_back({ k, k, across });
+			}
 		}
 		auto begin = parting;
 		for (std::size_t l = 0; l < lobes.size(); ++l)
 		{
 			auto end = lobes[l].last + 1 < i ? lobes[l].last + 1 : meeting;
+			auto whole_end = meeting;
 			auto next_begin = end;
 			if (l + 1 < lobes.size())
 			{
@@ -860,6 +886,7 @@ std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::ve
 						pinch = k;
 				}
 				end = std::min(end, pinch);
+				whole_end = pinch;
 				next_begin = pinch;
 			}
 			auto far_k = lobes[l].first;
@@ -869,7 +896,7 @@ std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::ve
 					far_k = k;
 			}
 			// A stretch which leaves the other and comes back to the same place of it is no split: a loop at a turn.
-			if (nearest[far_k].distance >= wide && std::abs(nearest[end].along - nearest[begin].along) >= near)
+			if (nearest[far_k].distance >= wide && lobes[l].across >= across_least && std::abs(nearest[end].along - nearest[begin].along) >= near)
 			{
 				Run run;
 				run.from = nearest[begin].along;
@@ -884,6 +911,9 @@ std::vector<Run> runsBeside(const std::vector<MapCoordF>& samples, const std::ve
 				run.own_from = own[begin];
 				run.own_to = own[end];
 				run.farthest = samples[far_k];
+				run.across = lobes[l].across;
+				run.whole_from = std::min(nearest[begin].along, nearest[whole_end].along);
+				run.whole_to = std::max(nearest[begin].along, nearest[whole_end].along);
 				runs.push_back(run);
 			}
 			begin = next_begin;
@@ -982,8 +1012,8 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	if (!d->pixelOf(from, sx, sy) || !d->pixelOf(to, gx, gy) || !d->snap(sx, sy) || !d->snap(gx, gy))
 		return result;
 
-	// The window: every place whose route can take at most choice_slowest times the fastest one.
-	auto const bound = choice_slowest * fastest.time_s * 1.001;
+	// The window: every place whose route can take at most choice_slowest times the fastest one, and the margin more, so that what lies just beyond the alternatives has its time.
+	auto const bound = (choice_slowest * fastest.time_s + std::max(choice_margin_s, choice_margin_share * fastest.time_s)) * 1.001;
 	auto const least = d->pixel_m * d->pace * (d->use_heights ? least_slope_factor : 1.0);  // s per pixel
 	auto const straight = std::hypot(double(gx - sx), double(gy - sy));
 	auto const reach = int(std::ceil(std::max(0.0, bound / least - straight) / 2.0)) + 2;
@@ -1003,17 +1033,20 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	auto const margin = std::max(choice_margin_s, choice_margin_share * best);
 	auto const width_px = choice_width_m / d->pixel_m;
 
-	// The extra time of the best route over every place, where it is within the slack.
+	// The extra time of the best route over every place, where it is within the slack and the margin; the low ground is within the slack.
 	auto const n = forward.size();
 	auto const outside = qint32(n);
 	std::vector<float> extra(n, std::numeric_limits<float>::infinity());
+	std::vector<quint8> is_low(n, 0);
 	std::vector<qint32> low;
 	for (std::size_t i = 0; i < n; ++i)
 	{
 		auto const total = double(forward.time[i]) + double(backward.time[i]);
+		if (total - best <= slack + margin)
+			extra[i] = float(std::max(0.0, total - best));
 		if (total - best <= slack)
 		{
-			extra[i] = float(std::max(0.0, total - best));
+			is_low[i] = 1;
 			low.push_back(qint32(i));
 		}
 	}
@@ -1038,10 +1071,10 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 			if (last >= 0 && forward.xOf(last) != x && forward.yOf(last) != y)
 			{
 				auto const j = std::size_t(forward.local(x, forward.yOf(last)));
-				if (std::isfinite(extra[j]))
+				if (is_low[j])
 					extra[j] = below;
 			}
-			if (std::isfinite(extra[std::size_t(i)]))
+			if (is_low[std::size_t(i)])
 				extra[std::size_t(i)] = below;
 			last = i;
 		}
@@ -1056,11 +1089,11 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	auto const hardAt = [this](int x, int y) { return !d->passable(x, y); };
 	for (std::size_t i = 0; i < n; ++i)
 	{
-		if (std::isfinite(extra[i]))
+		if (is_low[i])
 			continue;
 		auto const x = forward.xOf(qint32(i));
 		auto const y = forward.yOf(qint32(i));
-		parts.make(qint32(i), std::numeric_limits<float>::infinity(), x, y, hardAt(x, y));
+		parts.make(qint32(i), extra[i], x, y, hardAt(x, y));
 	}
 	auto const unite = [&parts, outside](qint32 a, qint32 b) {
 		auto ra = parts.root(a);
@@ -1073,7 +1106,7 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	};
 	for (std::size_t i = 0; i < n; ++i)
 	{
-		if (std::isfinite(extra[i]))
+		if (is_low[i])
 			continue;
 		auto const x = forward.xOf(qint32(i));
 		auto const y = forward.yOf(qint32(i));
@@ -1088,7 +1121,7 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 			if (!forward.contains(nx, ny))
 				continue;
 			auto const j = std::size_t(forward.local(nx, ny));
-			if (std::isfinite(extra[j]))
+			if (is_low[j])
 				continue;
 			if (o[0] != 0 && o[1] != 0 && !(hardAt(x, y) && hardAt(nx, ny)))
 				continue;
@@ -1103,7 +1136,7 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	std::vector<Saddle> saddles;
 	std::vector<quint8> active(n, 0);
 	for (std::size_t i = 0; i < n; ++i)
-		active[i] = std::isfinite(extra[i]) ? 0 : 1;
+		active[i] = is_low[i] ? 0 : 1;
 	for (auto const i : low)
 	{
 		auto const x = forward.xOf(i);
@@ -1152,24 +1185,27 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	std::sort(saddles.begin(), saddles.end(), [](const Saddle& a, const Saddle& b) { return a.level < b.level || (a.level == b.level && a.pixel < b.pixel); });
 	auto const width_mm = choice_width_m / d->pixel_m * terrain.pixel;
 	auto const near_mm = choice_near_m / d->pixel_m * terrain.pixel;
+	auto const across_mm = choice_across_m / d->pixel_m * terrain.pixel;
 	auto const step_mm = terrain.pixel;
 	auto const global = [&forward, &terrain](qint32 i) {
 		return std::size_t(forward.yOf(i)) * std::size_t(terrain.width) + std::size_t(forward.xOf(i));
 	};
 	// Something lies between two places where a pixel on the line between them is slower than a level by the margin, or impassable.
 	auto const slowerBetween = [this, &forward, &extra, margin](const MapCoordF& a, const MapCoordF& b, double level) {
-		auto const pieces = std::max(1, int(std::ceil(std::hypot(b.x() - a.x(), b.y() - a.y()) / d->terrain.pixel * 2)));
+		auto const length = std::hypot(b.x() - a.x(), b.y() - a.y());
+		auto const pieces = std::max(1, int(std::ceil(length / d->terrain.pixel * 2)));
+		auto slower = 0.0;
 		for (int k = 1; k < pieces; ++k)
 		{
 			auto const t = double(k) / pieces;
 			int x;
 			int y;
-			if (!d->pixelOf(MapCoordF(a.x() + t * (b.x() - a.x()), a.y() + t * (b.y() - a.y())), x, y) || !forward.contains(x, y))
-				return true;
+			if (!d->pixelOf(MapCoordF(a.x() + t * (b.x() - a.x()), a.y() + t * (b.y() - a.y())), x, y) || !forward.contains(x, y) || !d->passable(x, y))
+				return std::numeric_limits<double>::infinity();
 			if (!(double(extra[std::size_t(forward.local(x, y))]) <= level + margin))
-				return true;
+				slower += length / pieces;
 		}
-		return false;
+		return slower;
 	};
 	
 	// The pixels of the fastest route, and the time to each of them along it.
@@ -1228,21 +1264,27 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 				}
 			}
 		}
-		auto const runs = runsBeside(samples, fastest.points, near_mm, width_mm, 0, separated);
+		auto const runs = runsBeside(samples, fastest.points, near_mm, width_mm, across_mm, 0, separated);
 		if (std::none_of(runs.begin(), runs.end(), [saddle_own](const Run& r) { return r.own_from <= saddle_own && saddle_own <= r.own_to; }))
 			continue;
 		// Where it goes its own way in more than one stretch, every stretch is a way of its own, along the fastest route elsewhere.
-		std::vector<RouteResult> candidates;
-		if (runs.size() == 1 || fastest_chain.empty())
-			candidates.push_back(std::move(route));
+		struct Candidate { RouteResult route; double across; double local; };
+		std::vector<Candidate> candidates;
+		if (fastest_chain.empty())
+		{
+			auto across = 0.0;
+			for (auto const& run : runs)
+				across = std::max(across, run.across);
+			candidates.push_back({ std::move(route), across, std::numeric_limits<double>::quiet_NaN() });
+		}
 		if (candidates.empty())
 		{
 			for (auto const& run : runs)
 			{
 				auto const over_saddle = run.own_from <= saddle_own && saddle_own <= run.own_to;
 				auto const via = over_saddle ? d->centre(forward.xOf(saddle.pixel), forward.yOf(saddle.pixel)) : run.farthest;
-				auto const a = chainIndexAt(run.from);
-				auto const b = chainIndexAt(run.to);
+				auto const a = chainIndexAt(run.whole_from);
+				auto const b = chainIndexAt(run.whole_to);
 				if (a >= b)
 					continue;
 				auto const pa = d->centre(int(fastest_chain[a] % std::size_t(terrain.width)), int(fastest_chain[a] / std::size_t(terrain.width)));
@@ -1258,17 +1300,70 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 				spliced.insert(spliced.end(), first.begin(), first.end());
 				spliced.insert(spliced.end(), second.begin() + 1, second.end());
 				spliced.insert(spliced.end(), fastest_chain.begin() + std::ptrdiff_t(b) + 1, fastest_chain.end());
+				// Over its own stretch it is a way a runner would weigh: not a loop around a bush beside a road.
+				if (one.time_s + two.time_s > choice_local_slowest * (fastest_time[b] - fastest_time[a]))
+					continue;
 				auto const spliced_time = fastest_time[a] + one.time_s + two.time_s + (fastest_time.back() - fastest_time[b]);
-				candidates.push_back(routeOf(spliced, from, to, spliced_time));
+				candidates.push_back({ routeOf(spliced, from, to, spliced_time), run.across, (one.time_s + two.time_s) / std::max(1e-3, fastest_time[b] - fastest_time[a]) });
 			}
 		}
-		for (auto& candidate : candidates)
+		for (auto& entry : candidates)
 		{
+			auto& candidate = entry.route;
 			if (int(result.alternatives.size()) >= count)
 				break;
 			if (candidate.time_s > choice_slowest * best)
 				continue;
+			// Near its ends a route goes the fastest way: it does not run past the control and come back to it from behind, or circle back by the start.
+			{
+				// Near: within a share of the straight length of the leg of an end, and at least so many m.
+				auto const end_mm = std::max(choice_end_m / d->pixel_m * terrain.pixel, choice_end_share * std::hypot(to.x() - from.x(), to.y() - from.y()));
+				auto wasteful = false;
+				for (auto const& entry : timesAlong(candidate))
+				{
+					int px;
+					int py;
+					if (!d->pixelOf(entry.first, px, py) || !forward.contains(px, py))
+						continue;
+					auto const k = std::size_t(forward.local(px, py));
+					auto const to_end = double(backward.time[k]);
+					auto const from_start = double(forward.time[k]);
+					auto const near_end = std::hypot(entry.first.x() - to.x(), entry.first.y() - to.y()) <= end_mm;
+					auto const near_start = std::hypot(entry.first.x() - from.x(), entry.first.y() - from.y()) <= end_mm;
+					if ((near_end && candidate.time_s - entry.second > to_end + margin)
+					    || (near_start && entry.second > from_start + margin))
+					{
+						wasteful = true;
+						break;
+					}
+				}
+				if (wasteful)
+					continue;
+			}
+			// A route which goes out at least the width from a place and comes back to it is an out-and-back, as to a pocket by a fence: no route.
+			{
+				auto const along = timesAlong(candidate);
+				auto back = false;
+				for (std::size_t x = 0; x < along.size() && !back; ++x)
+				{
+					auto farthest = 0.0;
+					for (std::size_t y = x + 1; y < along.size(); ++y)
+					{
+						auto const distance = std::hypot(along[y].first.x() - along[x].first.x(), along[y].first.y() - along[x].first.y());
+						farthest = std::max(farthest, distance);
+						if (farthest >= width_mm && distance < near_mm)
+						{
+							back = true;
+							break;
+						}
+					}
+				}
+				if (back)
+					continue;
+			}
 			auto const candidate_samples = samplesOf(candidate.points, step_mm);
+			if (farthestFrom(candidate_samples, fastest.points) < choice_swing_m / d->pixel_m * terrain.pixel)
+				continue;
 			auto other_way = true;
 			for (std::size_t k = 0; k < kept_points.size() && other_way; ++k)
 				other_way = std::max(farthestFrom(candidate_samples, *kept_points[k]), farthestFrom(kept_samples[k], candidate.points)) >= width_mm;
@@ -1276,6 +1371,8 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 				continue;
 			result.alternatives.push_back(std::move(candidate));
 			result.prominence.push_back(double(saddle.prominence));
+			result.across_m.push_back(std::isfinite(entry.across) ? entry.across * d->pixel_m / terrain.pixel : entry.across);
+			result.local_ratio.push_back(entry.local);
 			kept_samples.push_back(candidate_samples);
 			kept_points.push_back(&result.alternatives.back().points);
 		}
@@ -1287,13 +1384,19 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 		std::stable_sort(order.begin(), order.end(), [&result](std::size_t a, std::size_t b) { return result.alternatives[a].time_s < result.alternatives[b].time_s; });
 		std::vector<RouteResult> alternatives;
 		std::vector<double> prominence;
+		std::vector<double> across;
+		std::vector<double> local;
 		for (auto const k : order)
 		{
 			alternatives.push_back(std::move(result.alternatives[k]));
 			prominence.push_back(result.prominence[k]);
+			across.push_back(result.across_m[k]);
+			local.push_back(result.local_ratio[k]);
 		}
 		result.alternatives = std::move(alternatives);
 		result.prominence = std::move(prominence);
+		result.across_m = std::move(across);
+		result.local_ratio = std::move(local);
 	}
 
 	// Straight across: over the slowest place of the straight line from one place to another, unless it is impassable.
@@ -1333,7 +1436,7 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	{
 		auto const level = result.alternatives[a].time_s - best;
 		auto const separated = [&slowerBetween, level](const MapCoordF& p, const MapCoordF& q) { return slowerBetween(p, q, level); };
-		auto const these = runsBeside(samplesOf(result.alternatives[a].points, step_mm), fastest.points, near_mm, width_mm, int(a), separated);
+		auto const these = runsBeside(samplesOf(result.alternatives[a].points, step_mm), fastest.points, near_mm, width_mm, across_mm, int(a), separated);
 		runs.insert(runs.end(), these.begin(), these.end());
 	}
 	std::sort(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.core_from < b.core_from; });
@@ -1372,8 +1475,8 @@ RouteChoices RouteSearch::choices(const MapCoordF& from, const MapCoordF& to, co
 	
 	// The detours: where the fastest route keeps away from the straight line of the leg, and no split is, straight across.
 	auto const line = std::vector<MapCoordF>{ from, to };
-	auto const always = [](const MapCoordF&, const MapCoordF&) { return true; };
-	for (auto const& run : runsBeside(kept_samples.front(), line, near_mm, width_mm, -1, always))
+	auto const always = [](const MapCoordF&, const MapCoordF&) { return std::numeric_limits<double>::infinity(); };
+	for (auto const& run : runsBeside(kept_samples.front(), line, near_mm, width_mm, 0.0, -1, always))
 	{
 		auto const overlaps = std::any_of(spans.begin(), spans.end(), [&run](const std::pair<double, double>& span) {
 			return run.own_from < span.second && span.first < run.own_to;
