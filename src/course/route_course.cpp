@@ -418,7 +418,19 @@ AllCourseRoutes analyseAllRoutesOfMap(Map& map, StoredRoutes& store, int alterna
 				if (leg.marked || !leg.route.found || std::find(done.begin(), done.end(), key) != done.end())
 					continue;
 				done.push_back(key);
-				all.alternatives += addAlternativeRoutes(store, search, leg.from, leg.to, alternatives);
+				LegChoices choices;
+				choices.from = leg.from;
+				choices.to = leg.to;
+				choices.fastest = leg.route;
+				all.alternatives += addAlternativeRoutes(store, search, leg.from, leg.to, alternatives, &choices.choices);
+				choices.fastest_path = search.timesAlong(choices.fastest);
+				for (auto const& route : choices.choices.alternatives)
+					choices.alternative_paths.push_back(search.timesAlong(route));
+				for (auto const& split : choices.choices.splits)
+					choices.through_paths.push_back(search.timesAlong(split.through));
+				for (auto const& detour : choices.choices.detours)
+					choices.detour_paths.push_back(search.timesAlong(detour.through));
+				all.choices.push_back(std::move(choices));
 			}
 		}
 	}
@@ -465,7 +477,7 @@ ViaRouteAdded addViaRoute(StoredRoutes& store, RouteSearch& search, const QStrin
 }
 
 
-int addAlternativeRoutes(StoredRoutes& store, RouteSearch& search, const QString& from, const QString& to, int count)
+int addAlternativeRoutes(StoredRoutes& store, RouteSearch& search, const QString& from, const QString& to, int count, RouteChoices* choices)
 {
 	auto const* kept = store.find(from, to);
 	if (!kept || !kept->found || kept->isMarkedRoute() || kept->points.size() < 2 || search.usesHeights() != store.with_heights)
@@ -475,7 +487,10 @@ int addAlternativeRoutes(StoredRoutes& store, RouteSearch& search, const QString
 	store.routes.erase(std::remove_if(store.routes.begin(), store.routes.end(), [&from, &to](const StoredRoute& route) {
 		return route.alternative && route.from == from && route.to == to;
 	}), store.routes.end());
-	auto const found = search.alternatives(fastest.points.front(), fastest.points.back(), fastest, count);
+	auto const all = search.choices(fastest.points.front(), fastest.points.back(), fastest, count);
+	auto const& found = all.alternatives;
+	if (choices)
+		*choices = all;
 	for (auto const& route : found)
 	{
 		StoredRoute stored;

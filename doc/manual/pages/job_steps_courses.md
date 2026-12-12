@@ -200,9 +200,22 @@ them in the map, so that a `save-as` after this step writes them.
 | `out` | path | no file | A text file of the routes |
 | `alternatives` | whole number, 0 to 5 | 0 | The number of alternative routes which are searched for every leg |
 | `cache` | true, false | false | True: the terrain which the search prepares is read from, and written to, the file `<map file>.~route` beside the map |
+| `choices` | path | no file | With `alternatives`: a JSON file of the route choices of every leg |
 
 Reports `tables`, `routes`, `missing` (legs without a route), `outside` (legs outside the route perimeter),
-`alternatives`, `terrain` (with `cache`: `made`, `file` or `memory`) and `skipped`.
+`alternatives`, `splits` and `whole` (with `alternatives`: the places where the routes of a leg part, and how many
+of them are a choice of the whole route), `terrain` (with `cache`: `made`, `file` or `memory`) and `skipped`.
+
+The file of `choices` is a list with an object for every leg which was searched once: `from`, `to`, `fastest`,
+`alternatives`, `splits` and `detours`. A route has `length_m`, `time_s`, `climb_m` and `path`, its places with
+the time at each, `[x, y, s]` with x and y in mm of the map; an alternative also has `extra_pct`, how much longer
+it takes than the fastest route, and `prominence_s`, by how much the ground between it and the other way is slower
+than it (`prominence_beyond` true when that ground lies beyond the search, which reaches a quarter beyond the time
+of the fastest route: the number is then the least it is). A split has `from_m` and `to_m`, where the routes leave
+the fastest route and where they are past what lies between, in m along it; `whole`; `options`, the numbers of the
+alternatives from 1 on; and `through`, the route straight across, or `blocked` where the straight line crosses
+something impassable. A detour is a place where the fastest route goes around something with no alternative beside
+it, with `through` as a split has it.
 
 #### export-routes-map
 

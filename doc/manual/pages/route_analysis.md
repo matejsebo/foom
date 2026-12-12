@@ -165,9 +165,25 @@ The same holds when the routes were analysed with another elevation setting than
 
 **Courses > Search alternative routes of the course** searches routes beside the fastest one by itself.
 It asks for the number of **Alternative routes for every leg**, 1 to 5, and looks at the legs of the
-chosen course whose fastest routes are kept. An alternative keeps away from the fastest route and from
-the other alternatives over more than a fifth of its length, and takes at most a quarter longer than the
-fastest route. A leg without a real choice gets none. A new search replaces the alternatives of before.
+chosen course whose fastest routes are kept. A new search replaces the alternatives of before.
+
+Two routes are another way only when something lies between them which is slower than both:
+a building, a fence or a cliff, a thicket, a hill whose flanks are slow to cross.
+Two lines across open ground, or across an even slope, are one way however far apart they run.
+For every such feature the search keeps the best route around its other side,
+if it takes at most a quarter longer than the fastest route; the feature is at least 15 m wide,
+and the ground between the routes is slower than the alternative by 3 s or by a twenty-fifth of the
+time of the fastest route, whichever is more. A leg without a real choice gets none.
+
+An alternative follows the fastest route except where it goes its own way: where the leg splits,
+around one feature. A leg can split more than once: one alternative goes around a building at the
+beginning, another around a hill near the end, and each runs with the fastest route elsewhere.
+A split which begins and ends near the ends of the leg, so that the routes share less than a fifth of
+it, is a choice of the whole route. For every split the analysis also searches the route straight
+across what lies between, over its slowest place on the straight line: over the top of the hill,
+through the thicket. It is not kept, as it is slower; where the line crosses something impassable
+there is none. The job runner writes all this into a file, see `analyse-routes` in
+[Job Runner](job_runner.md).
 
 **Courses > Draw leg and analyse route** is a tool which searches between any two places:
 drag from the one to the other. The route is drawn in red, and the status bar gives its length,

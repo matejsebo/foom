@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <utility>
 #include <vector>
 
 #include <QtGlobal>
@@ -92,6 +93,48 @@ struct RouteResult
 };
 
 /**
+ * A place of a leg where the routes part: from where they leave the
+ * fastest route to where they meet it again, and the options between.
+ * See the design notes, "Route analysis: route choices".
+ */
+struct RouteSplit
+{
+	/** Where the first option leaves the fastest route, in m along it. */
+	double from_m = 0.0;
+	/** Where the options are past what lies between them, in m along it: from there on they lead the same way. */
+	double to_m = 0.0;
+	/** The options share less than a fifth of the leg: the whole route is the choice. */
+	bool whole = false;
+	/** The alternatives which part from the fastest route here, as indexes of RouteChoices::alternatives; the fastest route is the first option of every split. */
+	std::vector<int> options;
+	/**
+	 * The route straight across what lies between the options: over the
+	 * slowest place of the straight line from where they part to where they
+	 * are past it. Not found when that line crosses something impassable.
+	 */
+	RouteResult through;
+	/** The straight line crosses something impassable: what lies between cannot be run through. */
+	bool through_blocked = false;
+};
+
+/** The route choices of a leg: the alternatives to its fastest route, and where they part from it. */
+struct RouteChoices
+{
+	/** The best route of every other way, by time, the fastest first. */
+	std::vector<RouteResult> alternatives;
+	/** For every alternative, by how much what lies between it and the other way is slower than it, in s; infinite for what cannot be run. */
+	std::vector<double> prominence;
+	/** The places where the routes part, along the fastest route. */
+	std::vector<RouteSplit> splits;
+	/**
+	 * Where the fastest route keeps away from the straight line of the leg
+	 * and no split is: a feature which it goes around, with no other way
+	 * beside it. Without options; through is the route straight across.
+	 */
+	std::vector<RouteSplit> detours;
+};
+
+/**
  * Searches routes on a terrain. Every passable pixel is a place; from a
  * pixel a runner goes to its 16 neighbours of the 16 headings.
  * The time of a step is its length times the base pace,
@@ -134,13 +177,31 @@ public:
 	RouteResult fastestVia(const MapCoordF& from, const std::vector<MapCoordF>& via, const MapCoordF& to);
 	
 	/**
-	 * Alternatives to the fastest route between two places: routes which
-	 * keep away from it and from each other over more than a fifth of their
-	 * length, and take at most a quarter longer. At most count of them, by
-	 * their time. See the design notes, "Route analysis:
-	 * alternative routes".
+	 * The route choices between two places. Every place within the reach of
+	 * the leg has the time of the best route over it, from the times from
+	 * the beginning and to the end. The routes are alike where they can be
+	 * bent into each other over places which are no slower than they are;
+	 * they are other ways where something lies between them which is
+	 * slower by a margin than both and wide enough: an impassable feature,
+	 * slow ground, a hill. Every such feature gives the best route around
+	 * its other side, which takes at most a quarter longer than the fastest
+	 * route. Two lines across open ground are one way. At most count of
+	 * them, by their time; the splits say where they part from the fastest
+	 * route, and what the route straight across the feature takes.
+	 * See the design notes, "Route analysis: route choices".
 	 */
+	RouteChoices choices(const MapCoordF& from, const MapCoordF& to, const RouteResult& fastest, int count);
+
+	/** The alternatives of choices(). */
 	std::vector<RouteResult> alternatives(const MapCoordF& from, const MapCoordF& to, const RouteResult& fastest, int count);
+	
+	/**
+	 * The places of a route with the time at each from its beginning, in s:
+	 * every pixel of a route which the search made, else its points by the
+	 * time of the straight pieces between them; in both cases scaled to
+	 * the time of the route.
+	 */
+	std::vector<std::pair<MapCoordF, double>> timesAlong(const RouteResult& route);
 	
 	/** The time of the straight line between two places as if nothing were impassable, in s: what a course costs without routes. */
 	double straightTime(const MapCoordF& from, const MapCoordF& to) const;
@@ -155,7 +216,9 @@ public:
 private:
 	/** The search; with chain, the pixels of the route from the beginning. */
 	RouteResult search(const MapCoordF& from, const MapCoordF& to, std::vector<std::size_t>* chain);
-	
+	/** The route along a chain of pixels from one place to another, with the time given. */
+	RouteResult routeOf(const std::vector<std::size_t>& pixels, const MapCoordF& from, const MapCoordF& to, double time_s);
+
 	struct Data;
 	Data* d;
 };

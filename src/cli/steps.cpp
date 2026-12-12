@@ -21,6 +21,7 @@
 #include "steps.h"
 
 #include <algorithm>
+#include <cmath>  // foom
 #include <cstddef>
 #include <initializer_list>
 #include <utility>
@@ -1614,9 +1615,12 @@ void StepRunner::validate(const Step& step, bool& map_open)
 	else if (name == QLatin1String("analyse-routes"))  // foom
 	{
 		p.requireMap(map_open);
-		p.checkKnown({ "out", "alternatives", "cache" });
+		p.checkKnown({ "out", "alternatives", "cache", "choices" });
 		p.optionalBool("cache", false);
 		p.optionalString("out");
+		// the design notes, "Route analysis: route choices"
+		if (!p.optionalString("choices").isEmpty() && !(p.has("alternatives") && p.value("alternatives").toInt() > 0))
+			p.fail(QLatin1String("parameter \"choices\" needs \"alternatives\" of 1 or more"));
 		if (p.has("alternatives"))
 		{
 			// the design notes, "Route analysis: alternative routes"
@@ -2401,12 +2405,105 @@ StepResult StepRunner::exportCourseMapsStep(const Step& step)
 }
 
 
+namespace {
+
+/// A route as the choices file has it.
+QJsonObject routeJson(const RouteResult& route, double fastest_s)
+{
+	QJsonObject object;
+	object.insert(QLatin1String("length_m"), std::round(route.length_m * 10) / 10);
+	object.insert(QLatin1String("time_s"), std::round(route.time_s * 10) / 10);
+	object.insert(QLatin1String("climb_m"), std::round(route.climb_m * 10) / 10);
+	if (fastest_s > 0.0)
+		object.insert(QLatin1String("extra_pct"), std::round((route.time_s / fastest_s - 1.0) * 1000) / 10);
+	return object;
+}
+
+/// The places of a route with their times: [x, y, s], x and y in mm of the map.
+QJsonArray pathJson(const LegChoices::Path& path)
+{
+	QJsonArray array;
+	for (auto const& entry : path)
+		array.append(QJsonArray{ std::round(entry.first.x() * 100) / 100, std::round(entry.first.y() * 100) / 100, std::round(entry.second * 10) / 10 });
+	return array;
+}
+
+/// The choices file of analyse-routes: the design notes, "Route analysis: route choices".
+QJsonArray routeChoicesJson(const std::vector<LegChoices>& legs)
+{
+	QJsonArray array;
+	for (auto const& leg : legs)
+	{
+		QJsonObject object;
+		object.insert(QLatin1String("from"), leg.from);
+		object.insert(QLatin1String("to"), leg.to);
+		auto const fastest_s = leg.fastest.time_s;
+		auto fastest = routeJson(leg.fastest, 0.0);
+		fastest.insert(QLatin1String("path"), pathJson(leg.fastest_path));
+		object.insert(QLatin1String("fastest"), fastest);
+		QJsonArray alternatives;
+		for (std::size_t a = 0; a < leg.choices.alternatives.size(); ++a)
+		{
+			auto route = routeJson(leg.choices.alternatives[a], fastest_s);
+			if (a < leg.choices.prominence.size())
+			{
+				auto const prominence = leg.choices.prominence[a];
+				// Infinite where what lies between is beyond the reach of the search: at least the rest of the slack then.
+				auto const slack = 0.25 * fastest_s - (leg.choices.alternatives[a].time_s - fastest_s);
+				route.insert(QLatin1String("prominence_s"), std::round((std::isfinite(prominence) ? prominence : slack) * 10) / 10);
+				if (!std::isfinite(prominence))
+					route.insert(QLatin1String("prominence_beyond"), true);
+			}
+			if (a < leg.alternative_paths.size())
+				route.insert(QLatin1String("path"), pathJson(leg.alternative_paths[a]));
+			alternatives.append(route);
+		}
+		object.insert(QLatin1String("alternatives"), alternatives);
+		auto const splitJson = [fastest_s](const RouteSplit& split, const LegChoices::Path* path) {
+			QJsonObject s;
+			s.insert(QLatin1String("from_m"), std::round(split.from_m * 10) / 10);
+			s.insert(QLatin1String("to_m"), std::round(split.to_m * 10) / 10);
+			s.insert(QLatin1String("whole"), split.whole);
+			QJsonArray options;
+			for (auto const option : split.options)
+				options.append(option + 1);
+			s.insert(QLatin1String("options"), options);
+			if (split.through_blocked)
+				s.insert(QLatin1String("through"), QStringLiteral("blocked"));
+			else if (split.through.found)
+			{
+				auto through = routeJson(split.through, fastest_s);
+				if (path)
+					through.insert(QLatin1String("path"), pathJson(*path));
+				s.insert(QLatin1String("through"), through);
+			}
+			else
+				s.insert(QLatin1String("through"), QStringLiteral("none"));
+			return s;
+		};
+		QJsonArray splits;
+		for (std::size_t k = 0; k < leg.choices.splits.size(); ++k)
+			splits.append(splitJson(leg.choices.splits[k], k < leg.through_paths.size() ? &leg.through_paths[k] : nullptr));
+		QJsonArray detours;
+		for (std::size_t k = 0; k < leg.choices.detours.size(); ++k)
+			detours.append(splitJson(leg.choices.detours[k], k < leg.detour_paths.size() ? &leg.detour_paths[k] : nullptr));
+		object.insert(QLatin1String("detours"), detours);
+		object.insert(QLatin1String("splits"), splits);
+		array.append(object);
+	}
+	return array;
+}
+
+}  // namespace
+
+
 // foom: the design notes, "Route analysis: all courses, and the routes in the file"
 StepResult StepRunner::analyseRoutesStep(const Step& step)
 {
 	Params p(step);
 	auto const out = p.optionalString("out");
 	auto const alternatives = p.has("alternatives") ? p.value("alternatives").toInt() : 0;
+	auto const choices_out = p.optionalString("choices");
 	// the design notes, "Route analysis: the cache of the rasters"
 	auto const cache = p.optionalBool("cache", false);
 	// The terrain is that of the map and of its background maps.
@@ -2441,7 +2538,26 @@ StepResult StepRunner::analyseRoutesStep(const Step& step)
 	if (outside > 0)
 		result.details.insert(QLatin1String("outside"), outside);
 	if (alternatives > 0)
+	{
 		result.details.insert(QLatin1String("alternatives"), all.alternatives);
+		auto splits = 0;
+		auto whole = 0;
+		for (auto const& leg : all.choices)
+		{
+			splits += int(leg.choices.splits.size());
+			whole += int(std::count_if(leg.choices.splits.begin(), leg.choices.splits.end(), [](const RouteSplit& split) { return split.whole; }));
+		}
+		result.details.insert(QLatin1String("splits"), splits);
+		result.details.insert(QLatin1String("whole"), whole);
+	}
+	if (!choices_out.isEmpty())
+	{
+		auto const path = job.resolvePath(choices_out);
+		QFile file(path);
+		auto const bytes = QJsonDocument(routeChoicesJson(all.choices)).toJson(QJsonDocument::Indented);
+		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size())
+			return failure(QString::fromLatin1("cannot write \"%1\"").arg(path));
+	}
 	if (cache)
 		result.details.insert(QLatin1String("terrain"), source == RouteTerrainSource::Memory ? QStringLiteral("memory")
 		                                                 : source == RouteTerrainSource::File ? QStringLiteral("file") : QStringLiteral("made"));

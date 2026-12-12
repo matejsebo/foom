@@ -21,6 +21,7 @@
 #ifndef FOOM_ROUTE_COURSE_H
 #define FOOM_ROUTE_COURSE_H
 
+#include <utility>
 #include <vector>
 
 #include <QString>
@@ -145,10 +146,11 @@ ViaRouteAdded addViaRoute(StoredRoutes& store, RouteSearch& search, const QStrin
  * Searches up to count alternatives to the kept fastest route of a leg and
  * keeps them in the place of its earlier alternatives; the routes over via
  * points stay. Returns how many were kept: none for a leg whose fastest
- * route is not kept, or was searched with other heights. See
- * the design notes, "Route analysis: alternative routes".
+ * route is not kept, or was searched with other heights. With choices,
+ * also where the routes part. See the design notes, "Route analysis:
+ * alternative routes" and "Route analysis: route choices".
  */
-int addAlternativeRoutes(StoredRoutes& store, RouteSearch& search, const QString& from, const QString& to, int count);
+int addAlternativeRoutes(StoredRoutes& store, RouteSearch& search, const QString& from, const QString& to, int count, RouteChoices* choices = nullptr);
 
 /** addAlternativeRoutes() for every leg of a course whose fastest route is kept; returns how many were kept. */
 int addCourseAlternatives(const Map& map, const CourseData& data, const QString& course, int part, RouteSearch& search, StoredRoutes& store, int count);
@@ -159,6 +161,21 @@ int routeLegAt(const CourseRoutes& routes, const MapCoordF& place, double reach)
 bool viaRouteAt(const CourseRoutes& routes, const MapCoordF& place, double reach, int& leg, int& via);
 
 
+/** The route choices of a leg. */
+struct LegChoices
+{
+	QString from;
+	QString to;
+	RouteResult fastest;
+	RouteChoices choices;
+	/** The places of the routes with their times, RouteSearch::timesAlong(): of the fastest route, of every alternative, and of the routes straight across every split and every detour (empty where there is none). */
+	using Path = std::vector<std::pair<MapCoordF, double>>;
+	Path fastest_path;
+	std::vector<Path> alternative_paths;
+	std::vector<Path> through_paths;
+	std::vector<Path> detour_paths;
+};
+
 /** The routes of all courses. */
 struct AllCourseRoutes
 {
@@ -168,6 +185,8 @@ struct AllCourseRoutes
 	QStringList skipped;
 	/** How many alternative routes were kept. */
 	int alternatives = 0;
+	/** With alternatives, the choices of every leg whose fastest route was found, every leg once. */
+	std::vector<LegChoices> choices;
 };
 
 /**
